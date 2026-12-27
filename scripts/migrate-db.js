@@ -18,6 +18,9 @@ const COLUMNS = [
 
 async function main() {
   const forced = process.env.MIGRATE_DB_URL;
+  if (!forced && process.env.VERCEL_ENV === 'production' && !process.env.TURSO_DATABASE_URL) {
+    throw new Error('TURSO_DATABASE_URL is not available to the production build — refusing to deploy without migrating the live database');
+  }
   const url = forced || process.env.TURSO_DATABASE_URL || 'file:prisma/dev.db';
   const authToken = forced ? undefined : process.env.TURSO_AUTH_TOKEN;
   const target = url.startsWith('file:') ? url : url.replace(/\/\/.*@/, '//').split('?')[0];
