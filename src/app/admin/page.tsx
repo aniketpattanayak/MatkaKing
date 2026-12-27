@@ -178,6 +178,7 @@ export default function AdminPage() {
   const [retailersLoaded,setRetailersLoaded]= useState(false);
   const [rForm,          setRForm]          = useState({ name:'', phone:'', commissionPct:'10' });
   const [rLoading,       setRLoading]       = useState(false);
+  const [rCreated,       setRCreated]       = useState<string | null>(null);
   useEffect(() => {
     const c = () => setIsMobile(window.innerWidth < 768);
     c();
@@ -1923,7 +1924,7 @@ export default function AdminPage() {
                         {userActivity.transactions?.slice(0,10).map((t:any)=>(
                           <div key={t.id} style={{display:'flex',justifyContent:'space-between',padding:'8px 12px',background:'var(--Bg-3)',borderRadius:8,fontSize:13}}>
                             <span style={{color:'var(--Secondary)'}}>{t.type}</span>
-                            <span style={{fontWeight:700,color:(t.type==='WIN_CREDIT'||t.type==='DEPOSIT'||t.type==='BONUS')?'#2ECC71':'#ef4444'}}>{(t.type==='WIN_CREDIT'||t.type==='DEPOSIT'||t.type==='BONUS')?'+':'-'}₹{(t.coins||0).toLocaleString()}</span>
+                            <span style={{fontWeight:700,color:(t.type==='WIN_CREDIT'||t.type==='DEPOSIT'||t.type==='BONUS'||t.type==='COMMISSION')?'#2ECC71':'#ef4444'}}>{(t.type==='WIN_CREDIT'||t.type==='DEPOSIT'||t.type==='BONUS'||t.type==='COMMISSION')?'+':'-'}₹{(t.coins||0).toLocaleString()}</span>
                             <span style={{color:'var(--Secondary)',fontSize:11}}>{new Date(t.createdAt).toLocaleDateString('en-IN')}</span>
                           </div>
                         ))}
@@ -2016,7 +2017,7 @@ export default function AdminPage() {
               </div>
               {upiStats.length>0&&(<div style={{...card,padding:20,marginBottom:20}}><h4 style={{fontWeight:700,fontSize:15,marginBottom:14}}>UPI-wise Deposit Summary</h4><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))',gap:12}}>{upiStats.map(u=>(<div key={u.upiId} style={{background:'var(--Bg-3)',borderRadius:12,padding:'16px 18px',border:`1px solid ${u.isActive?'rgba(46,204,113,0.2)':'rgba(100,100,100,0.2)'}`}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:8}}><p style={{fontFamily:'monospace',fontWeight:700,fontSize:13,color:'#ffcb52'}}>{u.upiId}</p><span style={{padding:'2px 8px',borderRadius:999,fontSize:9,fontWeight:700,background:u.isActive?'rgba(46,204,113,0.15)':'rgba(100,100,100,0.15)',color:u.isActive?'#2ECC71':'var(--Secondary)'}}>{u.isActive?'ACTIVE':'PAUSED'}</span></div><p style={{fontSize:12,color:'var(--Secondary)',marginBottom:10}}>{u.label}</p><p style={{fontWeight:900,fontSize:22,color:'#2ECC71',marginBottom:4}}>₹{u.totalAmount?.toLocaleString()??0}</p><p style={{fontSize:12,color:'var(--Secondary)'}}>{u.count} deposits</p></div>))}</div></div>)}
               <div style={{display:'flex',gap:5,background:'var(--Bg-2)',borderRadius:12,padding:4,marginBottom:16,border:'1px solid var(--Border)',flexWrap:'wrap'}}>
-                {['ALL','DEPOSIT','WITHDRAWAL','WIN_CREDIT','BET_DEBIT','SPIN_WIN','BONUS'].map(t=>(
+                {['ALL','DEPOSIT','WITHDRAWAL','WIN_CREDIT','BET_DEBIT','SPIN_WIN','BONUS','COMMISSION'].map(t=>(
                   <button key={t} onClick={()=>{setTxnType(t);setTxnLoading(true);authFetch(`/api/admin/transactions?type=${t}&limit=100`).then(r=>r.json()).then(d=>{if(d.transactions){setAllTxns(d.transactions);setTxnTotal(d.total??0);}}).finally(()=>setTxnLoading(false));}} style={{padding:'6px 14px',borderRadius:8,border:'none',cursor:'pointer',fontWeight:700,fontSize:11,background:txnType===t?'linear-gradient(270deg,#fe8c45,#ca2826)':'transparent',color:txnType===t?'#fff':'var(--Secondary)'}}>
                     {t}
                   </button>
@@ -2028,7 +2029,7 @@ export default function AdminPage() {
                   <tbody>{allTxns.map((t:any)=>(<tr key={t.id} style={{borderBottom:'1px solid rgba(255,255,255,0.03)'}}>
                     <td style={{padding:'12px 14px'}}><p style={{fontWeight:700,fontSize:13}}>{t.user?.name}</p><p style={{fontSize:11,color:'var(--Secondary)'}}>{t.user?.email}</p></td>
                     <td style={{padding:'12px 14px'}}><span style={{padding:'2px 8px',borderRadius:6,fontSize:10,fontWeight:700,background:t.type==='WIN_CREDIT'?'rgba(46,204,113,0.15)':t.type==='DEPOSIT'?'rgba(52,152,219,0.15)':t.type==='WITHDRAWAL'?'rgba(239,68,68,0.15)':'rgba(100,100,100,0.15)',color:t.type==='WIN_CREDIT'?'#2ECC71':t.type==='DEPOSIT'?'#3498DB':t.type==='WITHDRAWAL'?'#ef4444':'var(--Secondary)'}}>{t.type}</span></td>
-                    <td style={{padding:'12px 14px',fontWeight:700,color:(t.type==='WIN_CREDIT'||t.type==='DEPOSIT'||t.type==='BONUS')?'#2ECC71':'#ef4444'}}>{(t.type==='WIN_CREDIT'||t.type==='DEPOSIT'||t.type==='BONUS')?'+':'-'}₹{(t.coins||t.amount||0).toLocaleString()}</td>
+                    <td style={{padding:'12px 14px',fontWeight:700,color:(t.type==='WIN_CREDIT'||t.type==='DEPOSIT'||t.type==='BONUS'||t.type==='COMMISSION')?'#2ECC71':'#ef4444'}}>{(t.type==='WIN_CREDIT'||t.type==='DEPOSIT'||t.type==='BONUS'||t.type==='COMMISSION')?'+':'-'}₹{(t.coins||t.amount||0).toLocaleString()}</td>
                     <td style={{padding:'12px 14px'}}>
                         {t.type==='WITHDRAWAL' ? (() => {
                           const oid = t.orderId ?? '';
@@ -2643,7 +2644,8 @@ export default function AdminPage() {
                         const r = await authFetch('/api/admin/retailers', { method:'POST', body: JSON.stringify({ name:rForm.name, phone:rForm.phone, commissionPct:Number(rForm.commissionPct) }) });
                         const d = await r.json();
                         if (d.ok) {
-                          toast.success(`Retailer created! Login: ${d.loginCode} / Password: ${d.defaultPassword}`);
+                          toast.success('Retailer created');
+                          setRCreated(d.message ?? `Login: ${d.loginCode}`);
                           setRetailers(p=>[d.retailer,...p]);
                           setRForm({ name:'', phone:'', commissionPct:'10' });
                         } else toast.error(d.error ?? 'Failed');
@@ -2653,6 +2655,15 @@ export default function AdminPage() {
                       </button>
                     </div>
                   </div>
+                  {rCreated && (
+                    <div style={{ margin:'0 24px 20px', padding:'12px 16px', borderRadius:10, background:'rgba(34,197,94,0.08)', border:'1px solid rgba(34,197,94,0.3)', display:'flex', justifyContent:'space-between', gap:12, alignItems:'center' }}>
+                      <span style={{ fontSize:13, color:'#22c55e', fontWeight:600 }}>{rCreated}</span>
+                      <div style={{ display:'flex', gap:8 }}>
+                        <button onClick={()=>{ navigator.clipboard.writeText(rCreated); toast.success('Copied'); }} style={{ padding:'5px 12px', borderRadius:8, background:'var(--Bg-3)', border:'1px solid var(--Border)', color:'var(--White)', cursor:'pointer', fontSize:12 }}>Copy</button>
+                        <button onClick={()=>setRCreated(null)} style={{ padding:'5px 10px', borderRadius:8, background:'transparent', border:'1px solid var(--Border)', color:'var(--Secondary)', cursor:'pointer', fontSize:12 }}>✕</button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Retailers List */}

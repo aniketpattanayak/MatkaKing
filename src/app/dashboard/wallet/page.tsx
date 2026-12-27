@@ -147,10 +147,10 @@ export default function WalletPage() {
     if ((t.type === 'WIN_CREDIT' || t.type === 'REFERRAL') && t.orderId?.startsWith('REF-')) return 'REFERRAL';
     return t.type.replace(/_/g,' ');
   };
-  const txnColorType = (t: any) => ['DEPOSIT','WIN CREDIT','BONUS','SPIN WIN','REFERRAL'].includes(txnLabel(t)) ? '#2ECC71' : '#ef4444';
-  const txnSignType  = (t: any) => ['DEPOSIT','WIN CREDIT','BONUS','SPIN WIN','REFERRAL'].includes(txnLabel(t)) ? '+' : '-';
-  const txnColor = (t: string) => ['DEPOSIT','WIN_CREDIT','BONUS','SPIN_WIN','REFERRAL'].includes(t) ? '#2ECC71' : '#ef4444';
-  const txnSign  = (t: string) => ['DEPOSIT','WIN_CREDIT','BONUS','SPIN_WIN','REFERRAL'].includes(t) ? '+' : '-';
+  const txnColorType = (t: any) => ['DEPOSIT','WIN CREDIT','BONUS','SPIN WIN','REFERRAL','COMMISSION'].includes(txnLabel(t)) ? '#2ECC71' : '#ef4444';
+  const txnSignType  = (t: any) => ['DEPOSIT','WIN CREDIT','BONUS','SPIN WIN','REFERRAL','COMMISSION'].includes(txnLabel(t)) ? '+' : '-';
+  const txnColor = (t: string) => ['DEPOSIT','WIN_CREDIT','BONUS','SPIN_WIN','REFERRAL','COMMISSION'].includes(t) ? '#2ECC71' : '#ef4444';
+  const txnSign  = (t: string) => ['DEPOSIT','WIN_CREDIT','BONUS','SPIN_WIN','REFERRAL','COMMISSION'].includes(t) ? '+' : '-';
 
   const inp: React.CSSProperties = {
     width:'100%', padding:'11px 14px', borderRadius:10,

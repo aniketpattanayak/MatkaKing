@@ -21,7 +21,8 @@ export default function PublicTicketPage({ params }: { params: { token: string }
   if (loading) return <div style={bgStyle}><div style={{ textAlign: 'center', color: '#fff' }}><div style={{ width: 48, height: 48, border: '4px solid rgba(255,255,255,0.1)', borderTopColor: '#fe8c45', borderRadius: '50%', animation: 'spin 1s linear infinite', margin: '0 auto 16px' }} /><p style={{ color: 'rgba(255,255,255,0.5)' }}>Loading your ticket...</p><style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style></div></div>;
   if (error) return <div style={bgStyle}><div style={{ textAlign: 'center', color: '#fff', maxWidth: 380 }}><p style={{ fontSize: 56, marginBottom: 16 }}>🎟️</p><h2 style={{ fontWeight: 800, marginBottom: 12 }}>Ticket Not Found</h2><p style={{ color: 'rgba(255,255,255,0.5)', marginBottom: 24 }}>{error}</p><Link href="/" style={{ display: 'inline-block', background: 'linear-gradient(135deg,#fe8c45,#ca2826)', color: '#fff', padding: '12px 28px', borderRadius: 999, fontWeight: 700, textDecoration: 'none' }}>Go to Homepage</Link></div></div>;
 
-  const { ticketCode, status, wonAmount, amountPaid, placedAt, isWinner, prizeRank, series, retailer } = data;
+  const { ticketCode, status, wonAmount, amountPaid, placedAt, isWinner: ticketWinner, prizeRank, series, retailer, prizePaidAt, customerName } = data;
+  const isWinner = status === 'WON' || (ticketWinner && wonAmount > 0);
   const drawn = series?.status === 'DRAWN';
   const drawDate = series?.drawAt ? new Date(series.drawAt) : null;
 
@@ -58,6 +59,23 @@ export default function PublicTicketPage({ params }: { params: { token: string }
             <p style={{ color: statusColor, fontWeight: 800, fontSize: 18, margin: '0 0 4px' }}>{statusText}</p>
             {statusSubtext && <p style={{ color: statusColor, opacity: 0.8, fontSize: 14, margin: 0 }}>{statusSubtext}</p>}
           </div>
+          {drawn && isWinner && retailer && (
+            <div style={{ padding: '16px 24px', background: prizePaidAt ? 'rgba(34,197,94,0.06)' : 'rgba(255,203,82,0.08)', borderBottom: '1px solid rgba(255,255,255,0.05)', textAlign: 'center' }}>
+              {prizePaidAt ? (
+                <p style={{ color: '#22c55e', fontSize: 13, margin: 0, fontWeight: 600 }}>
+                  ✓ Prize handed over by {retailer.name} on {new Date(prizePaidAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}
+                </p>
+              ) : (
+                <>
+                  <p style={{ color: '#ffcb52', fontSize: 14, margin: '0 0 4px', fontWeight: 700 }}>How to claim your prize</p>
+                  <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: 13, margin: 0 }}>
+                    Show this page to <strong style={{ color: '#fff' }}>{retailer.name}</strong> ({retailer.code}) to collect ₹{wonAmount.toLocaleString('en-IN')}.
+                    {retailer.phone && <> Call: <a href={`tel:${retailer.phone}`} style={{ color: '#fe8c45' }}>{retailer.phone}</a></>}
+                  </p>
+                </>
+              )}
+            </div>
+          )}
           <div style={{ padding: '20px 24px' }}>
             {[
               { label: 'Series', value: series?.name },
@@ -65,6 +83,7 @@ export default function PublicTicketPage({ params }: { params: { token: string }
               { label: 'Prize Pool', value: `₹${(series?.prizePool ?? 0).toLocaleString('en-IN')}` },
               { label: 'Ticket Price', value: `₹${amountPaid}` },
               { label: 'Purchased', value: new Date(placedAt).toLocaleString('en-IN', { day:'numeric', month:'short', year:'numeric', timeZone:'Asia/Kolkata' }) },
+              ...(customerName ? [{ label: 'Customer', value: customerName }] : []),
               ...(retailer ? [{ label: 'Sold by', value: `${retailer.name} (${retailer.code})` }] : []),
             ].map(({ label, value }) => (
               <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>

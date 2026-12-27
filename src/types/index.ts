@@ -1,7 +1,7 @@
 // ─── Core Domain Types ────────────────────────────────────────────────────────
 
 export type Role = 'USER' | 'ADMIN' | 'SUPERADMIN';
-export type TxnType = 'DEPOSIT' | 'WITHDRAWAL' | 'BET_DEBIT' | 'WIN_CREDIT' | 'REFUND' | 'BONUS' | 'SPIN_WIN';
+export type TxnType = 'DEPOSIT' | 'WITHDRAWAL' | 'BET_DEBIT' | 'WIN_CREDIT' | 'REFUND' | 'BONUS' | 'SPIN_WIN' | 'COMMISSION';
 export type TxnStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'PROCESSING' | 'REVERSED';
 export type BetStatus = 'ACTIVE' | 'WON' | 'LOST' | 'REFUNDED';
 export type LotteryStatus = 'OPEN' | 'CLOSED' | 'DRAWN' | 'CANCELLED';

@@ -185,8 +185,8 @@ export default function DashboardPage() {
                       <p style={{ fontWeight:600, fontSize:13 }}>{t.type.replace(/_/g,' ')}</p>
                       <p style={{ fontSize:11, color:'var(--Secondary)' }}>{new Date(t.createdAt).toLocaleDateString('en-IN',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</p>
                     </div>
-                    <span style={{ fontWeight:700, fontSize:14, color:['WIN_CREDIT','DEPOSIT','BONUS'].includes(t.type)?'#2ECC71':'#ef4444' }}>
-                      {['WIN_CREDIT','DEPOSIT','BONUS'].includes(t.type)?'+':'-'}{(t.coins||t.amount||0).toLocaleString()}
+                    <span style={{ fontWeight:700, fontSize:14, color:['WIN_CREDIT','DEPOSIT','BONUS','COMMISSION'].includes(t.type)?'#2ECC71':'#ef4444' }}>
+                      {['WIN_CREDIT','DEPOSIT','BONUS','COMMISSION'].includes(t.type)?'+':'-'}{(t.coins||t.amount||0).toLocaleString()}
                     </span>
                   </div>
                 ))}

@@ -45,7 +45,10 @@ export async function GET(req: NextRequest) {
     const totalPrizes = fp + sp + tp;
 
     const soldCount    = await prisma.lotteryTicket.count({ where: { seriesId, isSold: true } });
-    const totalRevenue = soldCount * series.ticketPrice;
+    // Net revenue: retailer commission on retailer-sold tickets never reaches the house
+    const commissionAgg = await prisma.lotteryBet.aggregate({ where: { seriesId }, _sum: { commission: true } });
+    const retailerCommission = commissionAgg._sum.commission ?? 0;
+    const totalRevenue = soldCount * series.ticketPrice - retailerCommission;
     const needed       = Math.ceil(totalPrizes * (1 + COMMISSION_PCT/100));
     const isSafe       = totalRevenue >= needed;
 
@@ -53,7 +56,7 @@ export async function GET(req: NextRequest) {
       series: { id:series.id, name:series.name, prefix:series.prefix, firstPrize:fp, secondPrize:sp, thirdPrize:tp, ticketPrice:series.ticketPrice, status:series.status },
       soldCount, totalTickets: series._count.tickets,
       totalRevenue, totalPrizes, prizePool: totalPrizes,
-      commissionNeeded: needed, commissionPercent: COMMISSION_PCT,
+      commissionNeeded: needed, commissionPercent: COMMISSION_PCT, retailerCommission,
       isSafe, shortfall: isSafe ? 0 : needed - totalRevenue,
       adminProfit: isSafe ? totalRevenue - totalPrizes : 0,
       canDraw: soldCount >= 1,
@@ -85,7 +88,10 @@ export async function POST(req: NextRequest) {
     const totalPrizes = fp + sp + tp;
 
     const soldCount    = await prisma.lotteryTicket.count({ where: { seriesId, isSold: true } });
-    const totalRevenue = soldCount * series.ticketPrice;
+    // Net revenue: retailer commission on retailer-sold tickets never reaches the house
+    const commissionAgg = await prisma.lotteryBet.aggregate({ where: { seriesId }, _sum: { commission: true } });
+    const retailerCommission = commissionAgg._sum.commission ?? 0;
+    const totalRevenue = soldCount * series.ticketPrice - retailerCommission;
     const needed       = Math.ceil(totalPrizes * (1 + COMMISSION_PCT/100));
     const isSafe       = totalRevenue >= needed;
 
@@ -174,8 +180,8 @@ export async function POST(req: NextRequest) {
     if (action === 'force_dummy') {
       const dummy   = await getDummyUser();
       const allTix  = await prisma.lotteryTicket.findMany({ where: { seriesId } });
-      const sold    = allTix.filter(t => t.isSold);
-      const pool    = sold.length >= 3 ? sold : allTix;
+      // Never use a sold ticket — a real customer must not see their number listed as a winner they didn't get paid for
+      const pool    = allTix.filter(t => !t.isSold);
       const dummyTix = [...pool].sort(() => Math.random()-0.5).slice(0,3);
 
       await prisma.$transaction(async tx => {

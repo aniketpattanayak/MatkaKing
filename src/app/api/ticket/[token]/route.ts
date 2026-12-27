@@ -12,7 +12,7 @@ export async function GET(req: NextRequest, { params }: { params: { token: strin
       include: {
         ticket:  { select: { ticketCode: true, isWinner: true } },
         series:  { select: { name: true, drawAt: true, status: true, prizePool: true, firstPrize: true, secondPrize: true, thirdPrize: true, firstTicket: true, secondTicket: true, thirdTicket: true } },
-        retailer:{ select: { name: true, code: true } },
+        retailer:{ select: { name: true, code: true, phone: true } },
       },
     });
 
@@ -38,6 +38,8 @@ export async function GET(req: NextRequest, { params }: { params: { token: strin
         wonAmount: bet.wonAmount,
         amountPaid: bet.amountPaid,
         placedAt:  bet.placedAt,
+        prizePaidAt: bet.prizePaidAt,
+        customerName: bet.customerName,
         isWinner,
         prizeRank,
         series: {
@@ -52,6 +54,7 @@ export async function GET(req: NextRequest, { params }: { params: { token: strin
         retailer: bet.retailer ? {
           name: bet.retailer.name,
           code: bet.retailer.code,
+          phone: bet.status === 'WON' ? bet.retailer.phone : null, // only shown to winners, for prize collection
         } : null,
       },
     });

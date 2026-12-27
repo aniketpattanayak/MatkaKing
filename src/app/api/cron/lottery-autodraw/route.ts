@@ -57,7 +57,8 @@ export async function GET(req: NextRequest) {
       const tp = s.thirdPrize  ?? (s.prizePool - Math.floor(s.prizePool * 0.6) - Math.floor(s.prizePool * 0.3));
       const totalPrizes   = fp + sp + tp;
       const soldCount     = await prisma.lotteryTicket.count({ where: { seriesId: s.id, isSold: true } });
-      const totalRevenue  = soldCount * s.ticketPrice;
+      const commissionAgg = await prisma.lotteryBet.aggregate({ where: { seriesId: s.id }, _sum: { commission: true } });
+      const totalRevenue  = soldCount * s.ticketPrice - (commissionAgg._sum.commission ?? 0); // net of retailer commission
       const needed        = Math.ceil(totalPrizes * (1 + COMMISSION_PCT / 100));
       const isSafe        = totalRevenue >= needed;
 
@@ -110,8 +111,8 @@ export async function GET(req: NextRequest) {
         // DUMMY DRAW
         const dummy   = await getDummyUser();
         const allTix  = await prisma.lotteryTicket.findMany({ where: { seriesId: s.id } });
-        const sold    = allTix.filter(t => t.isSold);
-        const pool    = sold.length >= 3 ? sold : allTix;
+        // Never use a sold ticket — a real customer must not see their number listed as a winner
+        const pool    = allTix.filter(t => !t.isSold);
         const dummyTix = [...pool].sort(() => Math.random() - 0.5).slice(0, 3);
 
         await prisma.$transaction(async tx => {

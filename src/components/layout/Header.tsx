@@ -135,6 +135,7 @@ export default function Header() {
       setForm({ name:'', email:'', password:'', confirm:'', referralCode:'' });
       setSecurityQs([{ question:'', answer:'' },{ question:'', answer:'' },{ question:'', answer:'' }]);
       toast.success(modal === 'login' ? `Welcome back, ${d.user.name}!` : `Welcome ${d.user.name}! +50 free coins!`);
+      if (modal === 'login' && d.user.role === 'RETAILER') router.push('/retailer');
     } catch (e: any) { toast.error(e.message); } finally { setLoading(false); }
   };
 
@@ -573,7 +574,7 @@ export default function Header() {
                     onChange={e=>setForm({...form,name:e.target.value})} style={inp}/>
                 )}
                 {modal !== 'forgot' && (
-                  <input type="email" placeholder="Email address" required value={form.email}
+                  <input type={modal==='login'?'text':'email'} placeholder={modal==='login'?'Email or Retailer Code':'Email address'} required value={form.email}
                     onChange={e=>setForm({...form,email:e.target.value})} style={inp}/>
                 )}
                 {modal !== 'forgot' && (

@@ -24,6 +24,7 @@ model User {
   referralCode  String    @unique @default(cuid())
   referredBy    String?
   isActive      Boolean   @default(true)
+  mustChangePassword Boolean @default(false)   // set for admin-created retailer accounts
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   // Security questions for password recovery
@@ -177,6 +178,10 @@ model LotteryBet {
   ticketId    String
   retailerId  String?
   shareToken  String?       @unique            // public share link token
+  customerName  String?                         // retailer sale: end customer name
+  customerPhone String?                         // retailer sale: end customer phone
+  commission  Int           @default(0)         // retailer commission paid on this ticket
+  prizePaidAt DateTime?                         // when retailer handed the prize to the customer
   quantity    Int           @default(1)
   amountPaid  Int                               // Coins
   status      String     @default("ACTIVE")
