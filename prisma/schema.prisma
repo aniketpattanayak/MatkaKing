@@ -178,7 +178,8 @@ model LotteryBet {
   seriesId    String
   ticketId    String
   retailerId  String?
-  shareToken  String?       @unique            // public share link token
+  shareToken  String?       @unique            // public share link token (single ticket)
+  groupToken  String?                         // shared by all tickets of one retailer sale — one link shows the whole order
   customerName  String?                         // retailer sale: end customer name
   customerPhone String?                         // retailer sale: end customer phone
   commission  Int           @default(0)         // retailer commission paid on this ticket
@@ -197,6 +198,7 @@ model LotteryBet {
   @@index([userId])
   @@index([seriesId])
   @@index([retailerId])
+  @@index([groupToken])
 }
 
 

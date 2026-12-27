@@ -85,6 +85,7 @@ export async function POST(req: NextRequest) {
     const netCost = totalCost - commission;
     const ticketIds = candidates.map((t) => t.id);
     const stamp = Date.now();
+    const groupToken = generateShareToken(); // one link for the whole order
 
     const bets = candidates.map((t) => ({
       ticketCode: t.ticketCode,
@@ -96,6 +97,7 @@ export async function POST(req: NextRequest) {
         retailerId: retailer.id,
         amountPaid: series.ticketPrice,
         commission: commissionPerTicket,
+        groupToken,
         customerName,
         customerPhone,
         status: 'ACTIVE',
@@ -157,6 +159,8 @@ export async function POST(req: NextRequest) {
       newBalance,
       customerName,
       customerPhone,
+      groupToken,
+      groupUrl: `/ticket/${groupToken}`,
       tickets: bets.map((b) => ({ ticketCode: b.ticketCode, shareToken: b.shareToken, shareUrl: `/ticket/${b.shareToken}` })),
     });
   } catch (e: any) {

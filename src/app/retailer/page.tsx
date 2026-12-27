@@ -12,11 +12,12 @@ interface RetailerInfo {
 }
 interface TicketResult { ticketCode: string; shareToken: string; shareUrl: string; }
 interface Sale {
-  id: string; placedAt: string; amountPaid: number; status: string; wonAmount: number; shareToken?: string | null;
+  id: string; placedAt: string; amountPaid: number; status: string; wonAmount: number; shareToken?: string | null; groupToken?: string | null;
   customerName?: string | null; customerPhone?: string | null; prizePaidAt?: string | null;
   ticket?: { ticketCode: string }; series?: { name: string; drawAt: string; status: string };
 }
-interface PurchaseResult { tickets: TicketResult[]; totalCost: number; commission: number; netCost: number; newBalance: number; customerName: string | null; customerPhone: string | null; seriesName: string; }
+interface PickTicket { ticketId: string; ticketCode: string; isSold: boolean; }
+interface PurchaseResult { groupUrl?: string; tickets: TicketResult[]; totalCost: number; commission: number; netCost: number; newBalance: number; customerName: string | null; customerPhone: string | null; seriesName: string; }
 
 type Filter = 'all' | 'active' | 'won' | 'unpaid';
 
@@ -148,7 +149,11 @@ export default function RetailerPage() {
   const [selectedSeries, setSelectedSeries] = useState('');
   const [mode, setMode] = useState<'qty' | 'pick'>('qty');
   const [quantity, setQuantity] = useState(1);
-  const [pickCodes, setPickCodes] = useState('');
+  const [picked, setPicked] = useState<Set<string>>(new Set());       // selected ticket codes
+  const [pickTickets, setPickTickets] = useState<PickTicket[]>([]);
+  const [pickQuery, setPickQuery] = useState('');
+  const [pickLoading, setPickLoading] = useState(false);
+  const [pickMore, setPickMore] = useState<{ hasMore: boolean; nextOffset: number; available: number }>({ hasMore: false, nextOffset: 0, available: 0 });
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [buying, setBuying] = useState(false);
@@ -194,8 +199,38 @@ export default function RetailerPage() {
     try { await loadSales(next); } catch (e: any) { setError(e?.message); }
   };
 
+  const PICK_PAGE = 200;
+  const loadPickTickets = useCallback(async (offset = 0) => {
+    if (!selectedSeries) return;
+    setPickLoading(true);
+    try {
+      const params = new URLSearchParams({ seriesId: selectedSeries, limit: String(PICK_PAGE), offset: String(offset) });
+      if (pickQuery.trim()) params.set('q', pickQuery.trim());
+      const d = await fetch(`/api/lottery/search?${params}`).then(r => r.json());
+      const list: PickTicket[] = d.tickets ?? [];
+      setPickTickets(prev => offset === 0 ? list : [...prev, ...list]);
+      setPickMore({ hasMore: !!d.hasMore && list.length === PICK_PAGE, nextOffset: d.nextOffset ?? offset + PICK_PAGE, available: d.totalAvailable ?? 0 });
+    } catch { /* keep previous list */ }
+    finally { setPickLoading(false); }
+  }, [selectedSeries, pickQuery]);
+
+  // New series → clear picks
+  useEffect(() => { setPicked(new Set()); setPickQuery(''); }, [selectedSeries]);
+  // Reload grid when opening picker, changing series, or searching (debounced)
+  useEffect(() => {
+    if (mode !== 'pick') return;
+    const t = setTimeout(() => loadPickTickets(0), pickQuery ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [mode, loadPickTickets, pickQuery]);
+
+  const togglePick = (code: string) => setPicked(prev => {
+    const next = new Set(prev);
+    if (next.has(code)) next.delete(code); else if (next.size < 500) next.add(code);
+    return next;
+  });
+
   const seriesInfo = series.find(s => s.id === selectedSeries);
-  const pickedList = pickCodes.split(/[\s,]+/).map(c => c.trim()).filter(Boolean);
+  const pickedList = Array.from(picked).sort();
   const count = mode === 'qty' ? quantity : pickedList.length;
   const totalCost = (seriesInfo?.ticketPrice ?? 0) * count;
   const commission = retailer && seriesInfo ? Math.floor(seriesInfo.ticketPrice * retailer.commissionPct / 100) * count : 0;
@@ -204,7 +239,7 @@ export default function RetailerPage() {
 
   const handleBuy = async () => {
     if (!selectedSeries) return setBuyError('Please select a series');
-    if (count < 1) return setBuyError(mode === 'pick' ? 'Enter at least one ticket number' : 'Quantity must be at least 1');
+    if (count < 1) return setBuyError(mode === 'pick' ? 'Tap at least one ticket number to select it' : 'Quantity must be at least 1');
     if (customerPhone && customerPhone.replace(/\D/g, '').length < 10) return setBuyError('Customer phone must be 10 digits');
     setBuying(true); setBuyError(''); setPurchaseResult(null);
     try {
@@ -212,9 +247,10 @@ export default function RetailerPage() {
       if (mode === 'pick') body.ticketCodes = pickedList; else body.quantity = quantity;
       const r = await authFetch('/api/retailer/buy', { method: 'POST', body: JSON.stringify(body) });
       const d = await r.json();
-      if (!d.ok) return setBuyError(d.error ?? 'Purchase failed');
+      if (!d.ok) { if (mode === 'pick') loadPickTickets(0); return setBuyError(d.error ?? 'Purchase failed'); }
       setPurchaseResult({ ...d, seriesName: seriesInfo?.name ?? '' });
-      setCustomerName(''); setCustomerPhone(''); setPickCodes('');
+      setCustomerName(''); setCustomerPhone(''); setPicked(new Set());
+      if (mode === 'pick') loadPickTickets(0);
       setFilter('all'); setQuery(''); setSearch(''); setPage(1);
       await loadSales({ page: 1, q: '', filter: 'all' });
     } catch { setBuyError('Network error. Try again.'); }
@@ -233,6 +269,14 @@ export default function RetailerPage() {
   };
 
   const logout = () => { clearToken(); router.push('/'); };
+
+  /** One message, one link for the whole order. */
+  const orderMessage = (codes: string[], url: string, seriesName: string) => {
+    const word = codes.length === 1 ? 'ticket' : codes.length > 1 ? 'tickets' : 'ticket(s)'; // [] = unknown count (shared from sales list)
+    return `🎟️ Your KismatHub lottery ${word} (${seriesName})\n` +
+      (codes.length ? `Number${codes.length > 1 ? 's' : ''}: ${codes.join(', ')}\n` : '') +
+      `\nSee your ${word} and the result here:\n${url}`;
+  };
 
   const ticketMessage = (codes: string[], urls: string[], seriesName: string) =>
     `🎟️ Your KismatHub lottery ticket${codes.length > 1 ? 's' : ''} (${seriesName})\n` +
@@ -333,8 +377,49 @@ export default function RetailerPage() {
                 </div>
               ) : (
                 <div style={{ marginBottom: 16 }}>
-                  <p style={S.label}>Ticket Numbers ({pickedList.length})</p>
-                  <input value={pickCodes} onChange={e => setPickCodes(e.target.value)} placeholder={`e.g. ${seriesInfo?.prefix ?? ''}00012, ${seriesInfo?.prefix ?? ''}00450 (prefix optional, comma separated)`} style={S.input} />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
+                    <p style={{ ...S.label, margin: 0 }}>Tap tickets to select · {pickMore.available.toLocaleString('en-IN')} available</p>
+                    <input value={pickQuery} onChange={e => setPickQuery(e.target.value)} placeholder="🔍 Search number, e.g. 0045" style={{ ...S.input, width: 220, padding: '8px 12px', fontSize: 13 }} />
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: 6, maxHeight: 300, overflowY: 'auto', padding: 2 }}>
+                    {pickTickets.map(t => {
+                      const sel = picked.has(t.ticketCode);
+                      return (
+                        <button key={t.ticketId} type="button" disabled={t.isSold} onClick={() => togglePick(t.ticketCode)}
+                          style={{
+                            padding: '9px 4px', borderRadius: 8, fontFamily: 'monospace', fontSize: 13, fontWeight: 700, letterSpacing: 0.5, lineHeight: 1.2,
+                            cursor: t.isSold ? 'not-allowed' : 'pointer',
+                            background: t.isSold ? 'rgba(255,255,255,0.02)' : sel ? 'rgba(254,140,69,0.2)' : 'rgba(255,255,255,0.05)',
+                            border: `1px solid ${t.isSold ? 'rgba(255,255,255,0.04)' : sel ? '#fe8c45' : 'rgba(255,255,255,0.12)'}`,
+                            color: t.isSold ? 'rgba(255,255,255,0.2)' : sel ? '#fe8c45' : '#fff',
+                          }}>
+                          {sel ? '✓ ' : ''}{t.ticketCode}
+                          {t.isSold && <span style={{ display: 'block', fontSize: 9, letterSpacing: 1, marginTop: 2, fontFamily: 'inherit' }}>SOLD</span>}
+                        </button>
+                      );
+                    })}
+                    {!pickLoading && pickTickets.length === 0 && <p style={{ gridColumn: '1 / -1', color: 'rgba(255,255,255,0.4)', fontSize: 13, textAlign: 'center', padding: 16, margin: 0 }}>No tickets match.</p>}
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+                    {pickMore.hasMore && <button type="button" onClick={() => loadPickTickets(pickMore.nextOffset)} disabled={pickLoading} style={toggleStyle(false)}>{pickLoading ? 'Loading…' : 'Load more'}</button>}
+                    {pickLoading && !pickMore.hasMore && <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: 12 }}>Loading…</span>}
+                  </div>
+                  {pickedList.length > 0 && (
+                    <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 10, background: 'rgba(254,140,69,0.06)', border: '1px solid rgba(254,140,69,0.2)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                        <span style={{ color: '#fe8c45', fontSize: 13, fontWeight: 700 }}>Selected ({pickedList.length})</span>
+                        <button type="button" onClick={() => setPicked(new Set())} style={{ ...toggleStyle(false), padding: '3px 10px', fontSize: 11 }}>Clear all</button>
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        {pickedList.map(c => (
+                          <button key={c} type="button" onClick={() => togglePick(c)} title="Remove"
+                            style={{ padding: '4px 8px', borderRadius: 6, fontFamily: 'monospace', fontSize: 12, fontWeight: 700, cursor: 'pointer', background: 'rgba(254,140,69,0.15)', border: '1px solid rgba(254,140,69,0.4)', color: '#fe8c45' }}>
+                            {c} ✕
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -359,7 +444,8 @@ export default function RetailerPage() {
         {purchaseResult && (() => {
           const urls = purchaseResult.tickets.map(t => `${origin()}${t.shareUrl}`);
           const codes = purchaseResult.tickets.map(t => t.ticketCode);
-          const allText = ticketMessage(codes, urls, purchaseResult.seriesName);
+          const orderUrl = purchaseResult.groupUrl ? `${origin()}${purchaseResult.groupUrl}` : null;
+          const allText = orderUrl ? orderMessage(codes, orderUrl, purchaseResult.seriesName) : ticketMessage(codes, urls, purchaseResult.seriesName);
           return (
             <div style={{ ...S.card, border: '1px solid rgba(34,197,94,0.3)', background: 'rgba(34,197,94,0.04)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16, gap: 12 }}>
@@ -371,11 +457,21 @@ export default function RetailerPage() {
                 </div>
                 <button onClick={() => setPurchaseResult(null)} style={{ ...S.btnGhost, padding: '4px 10px', fontSize: 12 }}>✕</button>
               </div>
-              <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
-                <WaBtn phone={purchaseResult.customerPhone} text={allText} label={`Send all on WhatsApp`} />
-                <CopyBtn text={allText} label="📋 Copy all links" />
-              </div>
-              <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: 13, marginBottom: 12 }}>Customer opens the link to see the ticket and result — <strong style={{ color: '#fff' }}>no login required</strong>.</p>
+              {orderUrl ? (
+                <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(254,140,69,0.35)', borderRadius: 12, padding: '14px 16px', marginBottom: 14 }}>
+                  <p style={{ color: '#fff', fontWeight: 700, fontSize: 14, margin: '0 0 4px' }}>📎 Customer link — {codes.length > 1 ? `all ${codes.length} tickets on one page` : 'ticket page'}</p>
+                  <p style={{ color: 'rgba(255,255,255,0.45)', fontSize: 12, margin: '0 0 6px', fontFamily: 'monospace' }}>{codes.join(', ')}</p>
+                  <p style={{ color: 'rgba(255,255,255,0.35)', fontSize: 12, margin: '0 0 12px', wordBreak: 'break-all' }}>{orderUrl}</p>
+                  <ShareActions url={orderUrl} path={purchaseResult.groupUrl!} phone={purchaseResult.customerPhone} message={allText} />
+                </div>
+              ) : (
+                <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
+                  <WaBtn phone={purchaseResult.customerPhone} text={allText} label={`Send all on WhatsApp`} />
+                  <CopyBtn text={allText} label="📋 Copy all links" />
+                </div>
+              )}
+              <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: 13, marginBottom: 12 }}>Customer opens the link to see the ticket{codes.length > 1 ? 's' : ''} and result — <strong style={{ color: '#fff' }}>no login required</strong>.</p>
+              {codes.length > 1 && <details style={{ marginBottom: 4 }}><summary style={{ color: 'rgba(255,255,255,0.5)', fontSize: 12, cursor: 'pointer', marginBottom: 10 }}>Separate link for each ticket (optional)</summary>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 420, overflowY: 'auto' }}>
                 {purchaseResult.tickets.map((t, i) => (
                   <div key={t.shareToken} style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 10, padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
@@ -390,6 +486,7 @@ export default function RetailerPage() {
                   </div>
                 ))}
               </div>
+              </details>}
             </div>
           );
         })()}
@@ -435,7 +532,8 @@ export default function RetailerPage() {
                 </thead>
                 <tbody>
                   {sales.map(sale => {
-                    const shareUrl = sale.shareToken ? `${origin()}/ticket/${sale.shareToken}` : null;
+                    const sharePath = sale.groupToken ? `/ticket/${sale.groupToken}` : sale.shareToken ? `/ticket/${sale.shareToken}` : null;
+                    const shareUrl = sharePath ? `${origin()}${sharePath}` : null;
                     return (
                       <tr key={sale.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
                         <td style={{ padding: '10px 12px', fontFamily: 'monospace', color: '#fe8c45', fontWeight: 700, letterSpacing: 1, whiteSpace: 'nowrap' }}>{sale.ticket?.ticketCode ?? '—'}</td>
@@ -455,8 +553,8 @@ export default function RetailerPage() {
                         </td>
                         <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
                           {shareUrl ? (
-                            <ShareActions url={shareUrl} path={`/ticket/${sale.shareToken}`} phone={sale.customerPhone}
-                              message={ticketMessage([sale.ticket?.ticketCode ?? ''], [shareUrl], sale.series?.name ?? '')} />
+                            <ShareActions url={shareUrl} path={sharePath!} phone={sale.customerPhone}
+                              message={orderMessage([], shareUrl, sale.series?.name ?? '')} />
                           ) : <span style={{ color: 'rgba(255,255,255,0.2)', fontSize: 12 }}>—</span>}
                         </td>
                       </tr>
@@ -469,7 +567,8 @@ export default function RetailerPage() {
             {/* Phones: one card per sale, share buttons always visible */}
             <div className="rt-cards" style={{ flexDirection: 'column', gap: 10 }}>
               {sales.map(sale => {
-                const shareUrl = sale.shareToken ? `${origin()}/ticket/${sale.shareToken}` : null;
+                const sharePath = sale.groupToken ? `/ticket/${sale.groupToken}` : sale.shareToken ? `/ticket/${sale.shareToken}` : null;
+                    const shareUrl = sharePath ? `${origin()}${sharePath}` : null;
                 return (
                   <div key={sale.id} style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 12, padding: 14 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, marginBottom: 8 }}>
@@ -485,8 +584,8 @@ export default function RetailerPage() {
                       {sale.series?.name ?? '—'} · Draw {drawDate(sale.series?.drawAt)} · ₹{sale.amountPaid}
                     </p>
                     {shareUrl && (
-                      <ShareActions url={shareUrl} path={`/ticket/${sale.shareToken}`} phone={sale.customerPhone}
-                        message={ticketMessage([sale.ticket?.ticketCode ?? ''], [shareUrl], sale.series?.name ?? '')} />
+                      <ShareActions url={shareUrl} path={sharePath!} phone={sale.customerPhone}
+                        message={orderMessage([], shareUrl, sale.series?.name ?? '')} />
                     )}
                   </div>
                 );

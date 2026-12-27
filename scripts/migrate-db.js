@@ -36,6 +36,12 @@ const COLUMNS = [
   ['LotteryBet', 'commission',         'INTEGER NOT NULL DEFAULT 0'],
   ['LotteryBet', 'prizePaidAt',        'DATETIME'],
   ['LotterySeries', 'profitPct',       'INTEGER NOT NULL DEFAULT 30'],
+  ['LotteryBet', 'groupToken',         'TEXT'],
+];
+
+// Indexes on columns added above (created after COLUMNS run)
+const INDEXES = [
+  `CREATE INDEX IF NOT EXISTS "LotteryBet_groupToken_idx" ON "LotteryBet"("groupToken")`,
 ];
 
 async function main() {
@@ -68,6 +74,12 @@ async function main() {
     await db.execute(`ALTER TABLE "${table}" ADD COLUMN "${column}" ${def}`);
     cache[table].add(column);
     console.log(`[migrate-db] added ${table}.${column}`);
+  }
+  for (const sql of INDEXES) {
+    const name = sql.match(/INDEX IF NOT EXISTS "(\w+)"/)[1];
+    if (existing.has(name)) continue;
+    await db.execute(sql);
+    console.log(`[migrate-db] created ${name}`);
   }
   console.log('[migrate-db] done');
 }
