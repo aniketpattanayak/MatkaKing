@@ -5,7 +5,7 @@
 //   node scripts/migrate-db.js            -> uses TURSO_DATABASE_URL/TURSO_AUTH_TOKEN, else prisma/dev.db
 //   MIGRATE_DB_URL=file:prisma/dev.db node scripts/migrate-db.js   -> force a specific db
 
-const { createClient } = require('@libsql/client');
+// Loaded via import() so we get the ESM build, which scripts/patch-migrations.js patches for Turso
 
 const COLUMNS = [
   // table,        column,               definition
@@ -17,6 +17,7 @@ const COLUMNS = [
 ];
 
 async function main() {
+  const { createClient } = await import('@libsql/client');
   const forced = process.env.MIGRATE_DB_URL;
   if (!forced && process.env.VERCEL_ENV === 'production' && !process.env.TURSO_DATABASE_URL) {
     throw new Error('TURSO_DATABASE_URL is not available to the production build — refusing to deploy without migrating the live database');
