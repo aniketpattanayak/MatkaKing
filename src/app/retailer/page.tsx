@@ -33,6 +33,17 @@ const S: Record<string, React.CSSProperties> = {
   stat: { background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: 12, padding: '16px 20px', flex: '1 1 140px', minWidth: 120 },
 };
 
+/** Pill toggle — always sets explicit colors (never `undefined`, which would drop the dark background). */
+const toggleStyle = (active: boolean): React.CSSProperties => ({
+  ...S.btnGhost,
+  padding: '6px 14px',
+  fontSize: 12,
+  fontWeight: active ? 700 : 500,
+  background: active ? 'rgba(254,140,69,0.18)' : 'rgba(255,255,255,0.05)',
+  border: `1px solid ${active ? 'rgba(254,140,69,0.5)' : 'rgba(255,255,255,0.12)'}`,
+  color: active ? '#fe8c45' : 'rgba(255,255,255,0.85)',
+});
+
 const inr = (n: number) => `₹${(n ?? 0).toLocaleString('en-IN')}`;
 const origin = () => (typeof window !== 'undefined' ? window.location.origin : '');
 
@@ -44,7 +55,7 @@ function waLink(phone: string | null | undefined, text: string) {
 function CopyBtn({ text, label = '📋 Copy' }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   const copy = () => { navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1800); };
-  return <button onClick={copy} style={{ ...S.btnGhost, padding: '5px 12px', fontSize: 12, color: copied ? '#22c55e' : undefined }}>{copied ? '✓ Copied' : label}</button>;
+  return <button onClick={copy} style={{ ...S.btnGhost, padding: '5px 12px', fontSize: 12, color: copied ? '#22c55e' : '#fff' }}>{copied ? '✓ Copied' : label}</button>;
 }
 
 function WaBtn({ phone, text, label = 'WhatsApp' }: { phone?: string | null; text: string; label?: string }) {
@@ -275,7 +286,7 @@ export default function RetailerPage() {
 
               <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
                 {([['qty', 'Any tickets'], ['pick', 'Choose numbers']] as const).map(([m, l]) => (
-                  <button key={m} onClick={() => setMode(m)} style={{ ...S.btnGhost, padding: '6px 14px', fontSize: 12, background: mode === m ? 'rgba(254,140,69,0.18)' : undefined, borderColor: mode === m ? 'rgba(254,140,69,0.5)' : undefined, color: mode === m ? '#fe8c45' : '#fff' }}>{l}</button>
+                  <button key={m} onClick={() => setMode(m)} style={toggleStyle(mode === m)}>{l}</button>
                 ))}
               </div>
               {mode === 'qty' ? (
@@ -358,7 +369,7 @@ export default function RetailerPage() {
           </div>
           <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
             {([['all', 'All'], ['active', 'Awaiting draw'], ['won', 'Winners'], ['unpaid', 'Prize not handed over']] as const).map(([f, l]) => (
-              <button key={f} onClick={() => changeView({ filter: f, page: 1 })} style={{ ...S.btnGhost, padding: '5px 12px', fontSize: 12, background: filter === f ? 'rgba(254,140,69,0.18)' : undefined, color: filter === f ? '#fe8c45' : '#fff' }}>{l}</button>
+              <button key={f} onClick={() => changeView({ filter: f, page: 1 })} style={toggleStyle(filter === f)}>{l}</button>
             ))}
           </div>
           {sales.length === 0 ? (
