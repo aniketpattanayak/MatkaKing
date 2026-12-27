@@ -76,46 +76,60 @@ export async function PATCH(req: NextRequest) {
     } catch {}
 
     if (lotteryMeta && finalStatus === 'SUCCESS') {
-      // Issue lottery tickets — do NOT credit wallet
-      const { seriesId, ticketIds, ticketCodes, amountPerTicket } = lotteryMeta;
+      // Issue lottery tickets — do NOT credit wallet (except refunds for tickets that could not be issued)
+      const { seriesId, ticketIds, amountPerTicket } = lotteryMeta;
+      const result = await prisma.$transaction(async (tx) => {
+        // Approve exactly once — a second click must not issue tickets or refund again
+        const locked = await tx.transaction.updateMany({
+          where: { id: txnId, status: 'PENDING' },
+          data: { status: 'SUCCESS', coins: txn.amount, processedAt: new Date() },
+        });
+        if (locked.count !== 1) return { already: true as const };
 
-      // Check tickets are still available
-      const availableTickets = await prisma.lotteryTicket.findMany({
-        where: { id: { in: ticketIds }, isSold: false },
-      });
+        const available = await tx.lotteryTicket.findMany({ where: { id: { in: ticketIds }, isSold: false }, select: { id: true, ticketCode: true } });
+        const availableIds = available.map((t) => t.id);
+        if (availableIds.length > 0) {
+          const claimed = await tx.lotteryTicket.updateMany({ where: { id: { in: availableIds }, isSold: false }, data: { isSold: true } });
+          if (claimed.count !== availableIds.length) throw new Error('Tickets changed while approving — please retry');
+          await tx.lotteryBet.createMany({
+            data: availableIds.map((ticketId) => ({ userId: txn.userId, seriesId, ticketId, amountPaid: amountPerTicket, status: 'ACTIVE' })),
+          });
+        }
 
-      if (availableTickets.length === 0) {
-        // All tickets sold — refund by crediting wallet instead
-        await Promise.all([
-          prisma.transaction.update({ where: { id: txnId }, data: { status: 'REFUNDED', failureReason: 'Tickets already sold' } }),
-          prisma.wallet.update({ where: { userId: txn.userId }, data: { balance: { increment: txn.amount }, totalDeposit: { increment: txn.amount } } }),
-        ]);
+        // Refund whatever could not be issued (all of it, or the shortfall on a partial order)
+        const refund = availableIds.length === 0 ? txn.amount : (ticketIds.length - availableIds.length) * amountPerTicket;
+        if (refund > 0) {
+          await tx.wallet.update({ where: { userId: txn.userId }, data: { balance: { increment: refund }, totalDeposit: { increment: refund } } });
+          if (availableIds.length === 0) {
+            await tx.transaction.update({ where: { id: txnId }, data: { status: 'REFUNDED', failureReason: 'Tickets already sold — amount credited to wallet' } });
+          } else {
+            await tx.transaction.create({
+              data: { userId: txn.userId, type: 'REFUND', status: 'SUCCESS', amount: refund, coins: refund, orderId: `LUR-${txnId.slice(-8)}-${Date.now()}`, failureReason: `${ticketIds.length - availableIds.length} ticket(s) already sold` },
+            });
+          }
+        }
+        return { already: false as const, issued: available.map((t) => t.ticketCode), refund };
+      }, { timeout: 30000, maxWait: 10000 });
+
+      if (result.already) return NextResponse.json({ error: 'This order was already processed' }, { status: 409 });
+      if (result.issued.length === 0)
         return NextResponse.json({ ok: true, refunded: true, reason: 'Tickets already sold — amount credited to wallet' });
-      }
-
-      // Issue available tickets
-      const issuedTicketIds = availableTickets.map((t: any) => t.id);
-      await prisma.$transaction([
-        prisma.transaction.update({ where: { id: txnId }, data: { status: 'SUCCESS', coins: txn.amount, processedAt: new Date() } }),
-        prisma.lotteryTicket.updateMany({ where: { id: { in: issuedTicketIds } }, data: { isSold: true } }),
-        ...availableTickets.map((t: any) =>
-          prisma.lotteryBet.create({
-            data: { userId: txn.userId, seriesId, ticketId: t.id, amountPaid: amountPerTicket, status: 'ACTIVE' },
-          })
-        ),
-      ]);
-
-      const issuedCodes = availableTickets.map((t: any) => t.ticketCode);
-      return NextResponse.json({ ok: true, lotteryIssued: true, ticketCodes: issuedCodes, count: issuedCodes.length });
+      return NextResponse.json({ ok: true, lotteryIssued: true, ticketCodes: result.issued, count: result.issued.length, refunded: result.refund });
     }
 
     // Standard: mark transaction status (deposit, withdrawal, etc.)
-    // If confirming a wallet deposit, also credit the coins
-    if (txn.type === 'DEPOSIT' && txn.status === 'PENDING' && finalStatus === 'SUCCESS' && !lotteryMeta) {
-      await Promise.all([
-        prisma.transaction.update({ where: { id: txnId }, data: { status: finalStatus, coins: txn.amount, processedAt: new Date() } }),
-        prisma.wallet.update({ where: { userId: txn.userId }, data: { balance: { increment: txn.amount }, totalDeposit: { increment: txn.amount } } }),
-      ]);
+    // If confirming a wallet deposit, also credit the coins — exactly once
+    if (txn.type === 'DEPOSIT' && finalStatus === 'SUCCESS' && !lotteryMeta) {
+      const credited = await prisma.$transaction(async (tx) => {
+        const locked = await tx.transaction.updateMany({
+          where: { id: txnId, status: 'PENDING' },
+          data: { status: finalStatus, coins: txn.amount, processedAt: new Date() },
+        });
+        if (locked.count !== 1) return false;
+        await tx.wallet.update({ where: { userId: txn.userId }, data: { balance: { increment: txn.amount }, totalDeposit: { increment: txn.amount } } });
+        return true;
+      });
+      if (!credited) return NextResponse.json({ error: 'This deposit was already processed' }, { status: 409 });
       return NextResponse.json({ ok: true, walletCredited: txn.amount });
     }
 

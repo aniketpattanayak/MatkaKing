@@ -60,24 +60,29 @@ export async function PATCH(req: NextRequest) {
   if (!txn) return NextResponse.json({ error: 'Transaction not found' }, { status: 404 });
 
   if (action === 'approve') {
-    await Promise.all([
-      prisma.transaction.update({
-        where: { id: txnId },
-        data: { status: 'SUCCESS', coins: txn.amount },
-      }),
-      prisma.wallet.update({
+    // Credit exactly once — repeated clicks / concurrent approvals must not credit again
+    const credited = await prisma.$transaction(async (tx) => {
+      const locked = await tx.transaction.updateMany({
+        where: { id: txnId, status: 'PENDING' },
+        data: { status: 'SUCCESS', coins: txn.amount, processedAt: new Date() },
+      });
+      if (locked.count !== 1) return false;
+      await tx.wallet.update({
         where: { userId: txn.userId },
         data: { balance: { increment: txn.amount }, totalDeposit: { increment: txn.amount } },
-      }),
-    ]);
+      });
+      return true;
+    });
+    if (!credited) return NextResponse.json({ error: 'Transaction was already processed — not credited again' }, { status: 409 });
     return NextResponse.json({ ok: true, message: `₹${txn.amount} credited to user` });
   }
 
   if (action === 'reject') {
-    await prisma.transaction.update({
-      where: { id: txnId },
+    const rejected = await prisma.transaction.updateMany({
+      where: { id: txnId, status: 'PENDING' },
       data: { status: 'FAILED' },
     });
+    if (rejected.count !== 1) return NextResponse.json({ error: 'Transaction was already processed' }, { status: 409 });
     return NextResponse.json({ ok: true, message: 'Transaction rejected' });
   }
 

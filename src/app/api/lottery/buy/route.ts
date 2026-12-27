@@ -1,5 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma, verifyToken } from '@/lib/api-helper';
+import { prisma, verifyToken, clearCache } from '@/lib/api-helper';
+import { randomBytes } from 'crypto';
+
+export const maxDuration = 60;
+
+/** Thrown inside the transaction to roll back and return a clean HTTP error. */
+class BuyError extends Error {
+  constructor(message: string, public status: number, public extra: Record<string, unknown> = {}) { super(message); }
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -14,7 +22,8 @@ export async function POST(req: NextRequest) {
     // Get series
     const series = await prisma.lotterySeries.findUnique({ where: { id: seriesId } });
     if (!series) return NextResponse.json({ error: 'Series not found' }, { status: 404 });
-    if (series.status !== 'OPEN') return NextResponse.json({ error: 'Series is closed' }, { status: 400 });
+    if (series.status !== 'OPEN' || !series.isActive || new Date(series.drawAt) <= new Date())
+      return NextResponse.json({ error: 'Series is closed' }, { status: 400 });
 
     // Get tickets to buy
     let ticketsToBook;
@@ -42,61 +51,58 @@ export async function POST(req: NextRequest) {
     }
 
     const totalCost = ticketsToBook.length * series.ticketPrice;
-
-    // Check wallet balance
-    const wallet = await prisma.wallet.findUnique({ where: { userId } });
-    if (!wallet || wallet.balance < totalCost)
-      return NextResponse.json({
-        error: `Insufficient coins. Need ${totalCost}, have ${wallet?.balance ?? 0}`,
-        required: totalCost,
-        current: wallet?.balance ?? 0,
-      }, { status: 402 });
-
     const ticketIdList = ticketsToBook.map((t: any) => t.id);
+    const count = ticketIdList.length;
 
-    // Atomic transaction
-    await Promise.all([
-      prisma.wallet.update({
-        where: { userId },
-        data: { balance: { decrement: totalCost } },
-      }),
-      prisma.lotteryTicket.updateMany({
-        where: { id: { in: ticketIdList } },
+    // Everything succeeds together or not at all
+    const newBalance = await prisma.$transaction(async (tx) => {
+      // Claim only tickets that are still unsold — two buyers can never get the same ticket
+      const claimed = await tx.lotteryTicket.updateMany({
+        where: { id: { in: ticketIdList }, isSold: false },
         data: { isSold: true },
-      }),
-      ...ticketsToBook.map((t: any) =>
-        prisma.lotteryBet.create({
-          data: {
-            userId,
-            seriesId,
-            ticketId:   t.id,
-            amountPaid: series.ticketPrice,
-            status:     'ACTIVE',
-          },
-        })
-      ),
-      prisma.transaction.create({
+      });
+      if (claimed.count !== count)
+        throw new BuyError('Some of these tickets were just sold to someone else. Please try again.', 409);
+
+      // Conditional debit — balance can never go negative, even with simultaneous requests
+      const charged = await tx.wallet.updateMany({
+        where: { userId, balance: { gte: totalCost } },
+        data: { balance: { decrement: totalCost } },
+      });
+      if (charged.count !== 1) {
+        const w = await tx.wallet.findUnique({ where: { userId }, select: { balance: true } });
+        throw new BuyError(`Insufficient coins. Need ${totalCost}, have ${w?.balance ?? 0}`, 402, { required: totalCost, current: w?.balance ?? 0 });
+      }
+
+      await tx.lotteryBet.createMany({
+        data: ticketIdList.map((ticketId: string) => ({ userId, seriesId, ticketId, amountPaid: series.ticketPrice, status: 'ACTIVE' })),
+      });
+      await tx.transaction.create({
         data: {
           userId,
           type:    'BET_DEBIT',
           status:  'SUCCESS',
           amount:  totalCost,
           coins:   totalCost,
-          orderId: `LT-${seriesId.slice(-6)}-${Date.now()}`,
+          orderId: `LT-${seriesId.slice(-6)}-${Date.now()}-${randomBytes(2).toString('hex')}`,
         },
-      }),
-    ]);
+      });
+      const w = await tx.wallet.findUnique({ where: { userId }, select: { balance: true } });
+      return w?.balance ?? 0;
+    }, { timeout: 30000, maxWait: 10000 });
 
+    clearCache('lottery:series');
     return NextResponse.json({
       ok:            true,
       tickets:       ticketsToBook.map((t: any) => t.ticketCode),
       count:         ticketsToBook.length,
       totalCost,
       coinsDeducted: totalCost,
-      newBalance:    wallet.balance - totalCost,
+      newBalance,
     });
 
   } catch (e: any) {
+    if (e instanceof BuyError) return NextResponse.json({ error: e.message, ...e.extra }, { status: e.status });
     console.error('lottery buy error:', e.message);
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
