@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/api-helper';
 
-const COMMISSION_PCT  = 30;
+const DEFAULT_PROFIT_PCT = 30; // fallback when a series has no profitPct
 const DUMMY_EMAIL     = 'dummy@supremegaming.in';
 const CLOSE_IF_MINS   = 0; // draw immediately when drawAt passes
 
@@ -59,7 +59,7 @@ export async function GET(req: NextRequest) {
       const soldCount     = await prisma.lotteryTicket.count({ where: { seriesId: s.id, isSold: true } });
       const commissionAgg = await prisma.lotteryBet.aggregate({ where: { seriesId: s.id }, _sum: { commission: true } });
       const totalRevenue  = soldCount * s.ticketPrice - (commissionAgg._sum.commission ?? 0); // net of retailer commission
-      const needed        = Math.ceil(totalPrizes * (1 + COMMISSION_PCT / 100));
+      const needed        = Math.ceil(totalPrizes * (1 + (s.profitPct ?? DEFAULT_PROFIT_PCT) / 100));
       const isSafe        = totalRevenue >= needed;
 
       // No tickets sold — just close silently

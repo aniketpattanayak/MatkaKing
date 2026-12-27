@@ -19,6 +19,13 @@ export async function GET(req: NextRequest) {
   }
 }
 
+/** Required profit % — 0 to 500, defaults to 30 when missing/invalid. */
+function clampProfitPct(v: unknown): number {
+  const n = Math.round(Number(v));
+  if (v === undefined || v === null || v === '' || !Number.isFinite(n)) return 30;
+  return Math.min(500, Math.max(0, n));
+}
+
 export async function POST(req: NextRequest) {
   try {
     const p = isAdmin(req);
@@ -61,6 +68,7 @@ export async function POST(req: NextRequest) {
           firstPrize:  fp,
           secondPrize: sp,
           thirdPrize:  tp,
+          profitPct:   clampProfitPct(body.profitPct),
           // drawAt from datetime-local is in local time (IST) - parse correctly
           saleStartAt: saleStartAt
             ? (saleStartAt.includes('T') && !saleStartAt.includes('Z') && !saleStartAt.includes('+')
@@ -105,6 +113,16 @@ export async function POST(req: NextRequest) {
       } catch(e) { /* ignore if model not ready */ }
 
       return NextResponse.json({ ok: true, series, ticketsGenerated: created, total: Number(totalTickets) });
+    }
+
+    // ── Update required profit % (only before the draw) ─────────────────────
+    if (action === 'set_profit_pct') {
+      if (!seriesId) return NextResponse.json({ error: 'seriesId required' }, { status: 400 });
+      const s = await prisma.lotterySeries.findUnique({ where: { id: seriesId }, select: { status: true } });
+      if (!s) return NextResponse.json({ error: 'Series not found' }, { status: 404 });
+      if (s.status === 'DRAWN') return NextResponse.json({ error: 'Series already drawn' }, { status: 400 });
+      const updated = await prisma.lotterySeries.update({ where: { id: seriesId }, data: { profitPct: clampProfitPct(body.profitPct) } });
+      return NextResponse.json({ ok: true, profitPct: updated.profitPct });
     }
 
     // ── Update status ────────────────────────────────────────────────────────

@@ -35,6 +35,7 @@ const COLUMNS = [
   ['LotteryBet', 'customerPhone',      'TEXT'],
   ['LotteryBet', 'commission',         'INTEGER NOT NULL DEFAULT 0'],
   ['LotteryBet', 'prizePaidAt',        'DATETIME'],
+  ['LotterySeries', 'profitPct',       'INTEGER NOT NULL DEFAULT 30'],
 ];
 
 async function main() {

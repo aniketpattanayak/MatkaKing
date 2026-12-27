@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, verifyToken } from '@/lib/api-helper';
 
-const COMMISSION_PCT = 30;
+const DEFAULT_PROFIT_PCT = 30; // fallback when a series has no profitPct
 const DUMMY_EMAIL    = 'dummy@supremegaming.in';
 
 async function isAdmin(req: NextRequest) {
@@ -49,14 +49,15 @@ export async function GET(req: NextRequest) {
     const commissionAgg = await prisma.lotteryBet.aggregate({ where: { seriesId }, _sum: { commission: true } });
     const retailerCommission = commissionAgg._sum.commission ?? 0;
     const totalRevenue = soldCount * series.ticketPrice - retailerCommission;
-    const needed       = Math.ceil(totalPrizes * (1 + COMMISSION_PCT/100));
+    const profitPct    = s.profitPct ?? DEFAULT_PROFIT_PCT;
+    const needed       = Math.ceil(totalPrizes * (1 + profitPct/100));
     const isSafe       = totalRevenue >= needed;
 
     return NextResponse.json({
       series: { id:series.id, name:series.name, prefix:series.prefix, firstPrize:fp, secondPrize:sp, thirdPrize:tp, ticketPrice:series.ticketPrice, status:series.status },
       soldCount, totalTickets: series._count.tickets,
       totalRevenue, totalPrizes, prizePool: totalPrizes,
-      commissionNeeded: needed, commissionPercent: COMMISSION_PCT, retailerCommission,
+      commissionNeeded: needed, commissionPercent: profitPct, retailerCommission,
       isSafe, shortfall: isSafe ? 0 : needed - totalRevenue,
       adminProfit: isSafe ? totalRevenue - totalPrizes : 0,
       canDraw: soldCount >= 1,
@@ -92,7 +93,8 @@ export async function POST(req: NextRequest) {
     const commissionAgg = await prisma.lotteryBet.aggregate({ where: { seriesId }, _sum: { commission: true } });
     const retailerCommission = commissionAgg._sum.commission ?? 0;
     const totalRevenue = soldCount * series.ticketPrice - retailerCommission;
-    const needed       = Math.ceil(totalPrizes * (1 + COMMISSION_PCT/100));
+    const profitPct    = s.profitPct ?? DEFAULT_PROFIT_PCT;
+    const needed       = Math.ceil(totalPrizes * (1 + profitPct/100));
     const isSafe       = totalRevenue >= needed;
 
     const PRIZES = { first: fp, second: sp, third: tp };

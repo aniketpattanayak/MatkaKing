@@ -140,6 +140,7 @@ model LotterySeries {
   firstPrize    Int           @default(0)
   secondPrize   Int           @default(0)
   thirdPrize    Int           @default(0)
+  profitPct     Int           @default(30)    // admin's required profit %: real draw only if net revenue >= prizes × (1 + profitPct/100)
   firstWinnerId   String?
   firstTicket     String?
   secondWinnerId  String?

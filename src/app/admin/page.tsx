@@ -41,10 +41,11 @@ export default function AdminPage() {
   const [data,        setData]        = useState<any>({ upis:[], markets:[], series:[], users:[], spinConfig:null });
 
   // ── Lottery form ────────────────────────────────────────────────────────────
-  const [lForm, setLForm] = useState({ name:'', prefix:'', ticketPrice:'25', firstPrize:'100000', secondPrize:'50000', thirdPrize:'25000', totalTickets:'100', saleStartAt:'', drawAt:'' });
+  const [lForm, setLForm] = useState({ name:'', prefix:'', ticketPrice:'25', firstPrize:'100000', secondPrize:'50000', thirdPrize:'25000', totalTickets:'100', profitPct:'30', saleStartAt:'', drawAt:'' });
   const [lLoading,   setLLoading]   = useState(false);
   const [drawSeries, setDrawSeries] = useState<any>(null);  // series being drawn
   const [drawInfo,   setDrawInfo]   = useState<any>(null);  // eligibility info from API
+  const [profitEdit, setProfitEdit] = useState('');          // editable required-profit % in draw panel
   const [drawLoading,setDrawLoading]= useState(false);
   const [drawResult, setDrawResult] = useState<any>(null);  // result after draw
   const [manualTicket,setManualTicket]=useState('');
@@ -293,7 +294,7 @@ export default function AdminPage() {
     setLLoading(true);
     const r = await authFetch('/api/admin/lottery', { method:'POST', body: JSON.stringify({ action:'create_series', ...lForm, prizePool: Number(lForm.firstPrize||0)+Number(lForm.secondPrize||0)+Number(lForm.thirdPrize||0), saleStartAt: lForm.saleStartAt||new Date().toISOString() }) });
     const d = await r.json();
-    if (r.ok) { toast.success(`✓ ${d.series.name} created with ${d.ticketsGenerated} tickets!`); load(); setLForm({ name:'', prefix:'', ticketPrice:'25', firstPrize:'100000', secondPrize:'50000', thirdPrize:'25000', totalTickets:'9999', saleStartAt:'', drawAt:'' }); }
+    if (r.ok) { toast.success(`✓ ${d.series.name} created with ${d.ticketsGenerated} tickets!`); load(); setLForm({ name:'', prefix:'', ticketPrice:'25', firstPrize:'100000', secondPrize:'50000', thirdPrize:'25000', totalTickets:'9999', profitPct:'30', saleStartAt:'', drawAt:'' }); }
     else toast.error(d.error);
     setLLoading(false);
   }
@@ -321,10 +322,19 @@ export default function AdminPage() {
     try {
       const r = await authFetch(`/api/admin/lottery-draw?seriesId=${series.id}`);
       const d = await r.json();
-      if (r.ok) setDrawInfo(d);
+      if (r.ok) { setDrawInfo(d); setProfitEdit(String(d.commissionPercent ?? 30)); }
       else toast.error(d.error);
     } catch { toast.error('Failed to load draw info'); }
     setDrawLoading(false);
+  }
+
+  async function saveProfitPct() {
+    if (!drawSeries) return;
+    const r = await authFetch('/api/admin/lottery', { method:'POST', body: JSON.stringify({ action:'set_profit_pct', seriesId: drawSeries.id, profitPct: profitEdit }) });
+    const d = await r.json();
+    if (!r.ok) return toast.error(d.error ?? 'Failed');
+    toast.success(`Required profit set to ${d.profitPct}%`);
+    openDrawPanel(drawSeries);
   }
 
   async function executeDraw(action: 'real_draw'|'force_dummy') {
@@ -1028,6 +1038,9 @@ export default function AdminPage() {
                       const tp       = Number(lForm.thirdPrize||0);
                       const totalPrize  = fp + sp + tp;
                       const totalRev    = price * tickets;
+                      const pPct        = Math.max(0, Number(lForm.profitPct||0));
+                      const needed      = Math.ceil(totalPrize * (1 + pPct/100));
+                      const needTickets = price > 0 ? Math.ceil(needed / price) : 0;
                       const profit      = totalRev - totalPrize;
                       const isLoss      = profit < 0;
                       return (
@@ -1044,6 +1057,17 @@ export default function AdminPage() {
                           <div style={{display:'flex',justifyContent:'space-between',fontSize:14,padding:'8px 12px',borderRadius:8,background:isLoss?'rgba(239,68,68,0.1)':'rgba(46,204,113,0.1)',border:`1px solid ${isLoss?'rgba(239,68,68,0.3)':'rgba(46,204,113,0.3)'}`}}>
                             <strong style={{color:isLoss?'#ef4444':'#2ECC71'}}>{isLoss?'⚠️ Expected Loss':'✅ Expected Profit'}</strong>
                             <strong style={{color:isLoss?'#ef4444':'#2ECC71',fontSize:16}}>{isLoss?'-':'+'} ₹{Math.abs(profit).toLocaleString()}</strong>
+                          </div>
+                          <div style={{marginTop:6,padding:'10px 12px',borderRadius:8,background:'rgba(254,140,69,0.06)',border:'1px solid rgba(254,140,69,0.2)'}}>
+                            <label style={{fontSize:10,fontWeight:700,color:'#fe8c45',display:'block',marginBottom:6,textTransform:'uppercase'}}>Your Profit % (required before real winners)</label>
+                            <div style={{display:'flex',alignItems:'center',gap:10}}>
+                              <input type="number" min={0} max={500} value={lForm.profitPct} onChange={e=>setLForm({...lForm,profitPct:e.target.value})} style={{...inp,width:100}}/>
+                              <span style={{fontSize:12,color:'var(--Secondary)'}}>%</span>
+                            </div>
+                            <p style={{fontSize:11,color:'var(--Secondary)',margin:'8px 0 0',lineHeight:1.5}}>
+                              Real winners are drawn only when collected revenue ≥ prizes + {pPct}% = <strong style={{color:'#fff'}}>₹{needed.toLocaleString()}</strong>
+                              {needTickets > 0 && <> (about <strong style={{color:'#fff'}}>{needTickets.toLocaleString()}</strong> tickets{tickets>0 && needTickets>tickets ? <span style={{color:'#ef4444'}}> — more than the {tickets.toLocaleString()} tickets you are creating!</span> : ''})</>}.
+                            </p>
                           </div>
                           {isLoss && <p style={{fontSize:11,color:'#ef4444',textAlign:'center'}}>You will lose ₹{Math.abs(profit).toLocaleString()} if all tickets are sold!</p>}
                           {!isLoss && tickets > 0 && price > 0 && <p style={{fontSize:11,color:'#2ECC71',textAlign:'center'}}>Break-even at {Math.ceil(totalPrize/price).toLocaleString()} tickets sold ({Math.round(totalPrize/totalRev*100)}% of total)</p>}
@@ -1152,7 +1176,7 @@ export default function AdminPage() {
                           ['Tickets Sold', `${drawInfo.soldCount} / ${drawInfo.totalTickets}`,'#fff'],
                           ['Revenue Collected', `₹${drawInfo.totalRevenue?.toLocaleString()}`,'#ffcb52'],
                           ['Prize Pool', `₹${drawInfo.prizePool?.toLocaleString()}`,'#ef4444'],
-                          [`Required (Prize + ${drawInfo.commissionPercent}% commission)`, `₹${drawInfo.commissionNeeded?.toLocaleString()}`,'var(--Secondary)'],
+                          [`Required (Prize + ${drawInfo.commissionPercent}% profit)`, `₹${drawInfo.commissionNeeded?.toLocaleString()}`,'var(--Secondary)'],
                           drawInfo.isSafe
                             ? ['Your Profit', `₹${drawInfo.adminProfit?.toLocaleString()} `,'#2ECC71']
                             : ['Shortfall', `₹${drawInfo.shortfall?.toLocaleString()} short`,'#ef4444'],
@@ -1162,6 +1186,13 @@ export default function AdminPage() {
                             <span style={{fontWeight:700,color:String(color)}}>{value}</span>
                           </div>
                         ))}
+                      </div>
+
+                      {/* Required profit % — editable until drawn */}
+                      <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:20,padding:'12px 16px',borderRadius:12,background:'var(--Bg-3)',border:'1px solid var(--Border)'}}>
+                        <span style={{fontSize:13,color:'var(--Secondary)',flex:1}}>Required profit %</span>
+                        <input type="number" min={0} max={500} value={profitEdit} onChange={e=>setProfitEdit(e.target.value)} style={{width:80,padding:'7px 10px',borderRadius:8,background:'var(--Bg-2, #111)',border:'1px solid var(--Border-2, rgba(255,255,255,0.15))',color:'var(--White)',fontSize:14,fontWeight:700,outline:'none'}}/>
+                        <button onClick={saveProfitPct} disabled={drawLoading || String(drawInfo.commissionPercent)===profitEdit} style={{padding:'7px 14px',borderRadius:8,border:'none',cursor:'pointer',background:'linear-gradient(270deg,#fe8c45,#ca2826)',color:'#fff',fontWeight:700,fontSize:12,opacity:(drawLoading || String(drawInfo.commissionPercent)===profitEdit)?0.5:1}}>Update</button>
                       </div>
 
                       {/* Manual ticket override (only for real draw) */}

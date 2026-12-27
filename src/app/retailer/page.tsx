@@ -22,7 +22,7 @@ type Filter = 'all' | 'active' | 'won' | 'unpaid';
 
 const S: Record<string, React.CSSProperties> = {
   page: { minHeight: '100vh', background: '#0a0a0f', color: '#fff', fontFamily: "'Segoe UI', system-ui, sans-serif" },
-  header: { background: 'rgba(0,0,0,0.8)', borderBottom: '1px solid rgba(254,140,69,0.2)', padding: '0 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 56, position: 'sticky', top: 0, zIndex: 50, backdropFilter: 'blur(12px)' },
+  header: { background: 'rgba(0,0,0,0.8)', borderBottom: '1px solid rgba(254,140,69,0.2)', padding: '10px 16px', display: 'flex', flexWrap: 'wrap' as const, alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 56, position: 'sticky', top: 0, zIndex: 50, backdropFilter: 'blur(12px)' },
   content: { maxWidth: 960, margin: '0 auto', padding: '32px 16px' },
   card: { background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 16, padding: 24, marginBottom: 24 },
   label: { color: 'rgba(255,255,255,0.4)', fontSize: 11, letterSpacing: 2, textTransform: 'uppercase' as const, marginBottom: 6 },
@@ -61,6 +61,42 @@ function CopyBtn({ text, label = '📋 Copy' }: { text: string; label?: string }
 function WaBtn({ phone, text, label = 'WhatsApp' }: { phone?: string | null; text: string; label?: string }) {
   return <a href={waLink(phone, text)} target="_blank" rel="noreferrer" style={{ ...S.btnGhost, padding: '5px 12px', fontSize: 12, color: '#25D366', borderColor: 'rgba(37,211,102,0.3)' }}>🟢 {label}</a>;
 }
+
+// ── Row share actions: three same-size labelled buttons that never wrap or overlap ──
+const actionBtn: React.CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4,
+  height: 30, padding: '0 10px', borderRadius: 7, fontSize: 12, fontWeight: 600,
+  whiteSpace: 'nowrap', cursor: 'pointer', textDecoration: 'none', boxSizing: 'border-box',
+  background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)', color: '#fff',
+};
+function ShareActions({ url, path, phone, message }: { url: string; path: string; phone?: string | null; message: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => { navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1800); };
+  return (
+    <div className="rt-share" style={{ display: 'flex', gap: 6, flexWrap: 'nowrap' }}>
+      <a href={waLink(phone, message)} target="_blank" rel="noreferrer" title="Send on WhatsApp"
+        style={{ ...actionBtn, color: '#25D366', borderColor: 'rgba(37,211,102,0.35)', background: 'rgba(37,211,102,0.08)' }}>WhatsApp</a>
+      <button onClick={copy} title="Copy link" style={{ ...actionBtn, minWidth: 64, color: copied ? '#22c55e' : '#fff' }}>{copied ? '✓ Copied' : 'Copy'}</button>
+      <a href={path} target="_blank" rel="noreferrer" title="Open ticket page" style={actionBtn}>Open</a>
+    </div>
+  );
+}
+
+function SaleStatus({ sale, paying, onMarkPaid }: { sale: Sale; paying: boolean; onMarkPaid: () => void }) {
+  const color = sale.status === 'WON' ? '#22c55e' : sale.status === 'LOST' ? '#ef4444' : 'rgba(255,255,255,0.5)';
+  return (
+    <div style={{ color, fontWeight: 600, whiteSpace: 'nowrap' }}>
+      {sale.status === 'WON' ? `WON ${inr(sale.wonAmount)}` : sale.status === 'ACTIVE' ? 'Awaiting draw' : sale.status}
+      {sale.status === 'WON' && (
+        sale.prizePaidAt
+          ? <div style={{ color: 'rgba(255,255,255,0.45)', fontSize: 11, fontWeight: 400 }}>✓ Paid {new Date(sale.prizePaidAt).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' })}</div>
+          : <div><button onClick={onMarkPaid} disabled={paying} style={{ ...actionBtn, marginTop: 6, height: 26, fontSize: 11, color: '#ffcb52', borderColor: 'rgba(255,203,82,0.4)', background: 'rgba(255,203,82,0.08)' }}>{paying ? '...' : 'Mark prize paid'}</button></div>
+      )}
+    </div>
+  );
+}
+
+const drawDate = (d?: string) => d ? new Date(d).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }) : '—';
 
 // ── Forced password change (first login with default password) ──────────────
 function ChangePassword({ onDone }: { onDone: () => void }) {
@@ -213,7 +249,8 @@ export default function RetailerPage() {
         <span style={{ color: '#fe8c45', fontWeight: 900, fontSize: 18 }}>KismatHub</span>
       </a>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <span style={{ color: 'rgba(255,255,255,0.5)', fontSize: 13 }}>🏪 {retailer?.name} · {retailer?.code}</span>
+        <span className="rt-head-name" style={{ color: 'rgba(255,255,255,0.5)', fontSize: 13 }}>🏪 {retailer?.name} · {retailer?.code}</span>
+        <style>{`@media (max-width: 600px) { .rt-head-name { display: none; } }`}</style>
         <span style={{ background: 'rgba(254,140,69,0.15)', color: '#fe8c45', fontSize: 12, fontWeight: 700, padding: '3px 10px', borderRadius: 999 }}>{inr(retailer?.walletBalance ?? 0)}</span>
         <a href="/dashboard/wallet" style={{ ...S.btnGhost, padding: '5px 12px', fontSize: 12 }}>➕ Add Money</a>
         <button onClick={logout} style={{ ...S.btnGhost, padding: '5px 12px', fontSize: 12 }}>Logout</button>
@@ -346,10 +383,9 @@ export default function RetailerPage() {
                       <p style={{ color: '#fe8c45', fontWeight: 700, fontSize: 15, margin: '0 0 2px', fontFamily: 'monospace', letterSpacing: 2 }}>{t.ticketCode}</p>
                       <p style={{ color: 'rgba(255,255,255,0.35)', fontSize: 12, margin: 0, wordBreak: 'break-all' }}>{urls[i]}</p>
                     </div>
-                    <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-                      <WaBtn phone={purchaseResult.customerPhone} text={ticketMessage([t.ticketCode], [urls[i]], purchaseResult.seriesName)} />
-                      <CopyBtn text={urls[i]} />
-                      <a href={t.shareUrl} target="_blank" rel="noreferrer" style={{ ...S.btnGhost, padding: '5px 12px', fontSize: 12 }}>🔗 Open</a>
+                    <div style={{ flexShrink: 0 }}>
+                      <ShareActions url={urls[i]} path={t.shareUrl} phone={purchaseResult.customerPhone}
+                        message={ticketMessage([t.ticketCode], [urls[i]], purchaseResult.seriesName)} />
                     </div>
                   </div>
                 ))}
@@ -375,11 +411,24 @@ export default function RetailerPage() {
           {sales.length === 0 ? (
             <p style={{ color: 'rgba(255,255,255,0.3)', textAlign: 'center', padding: '20px 0' }}>{query || filter !== 'all' ? 'No matching sales.' : 'No sales yet.'}</p>
           ) : (
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+            <>
+            <div className="rt-table-wrap" style={{ overflowX: 'auto' }}>
+              <style>{`
+                .rt-cards { display: none; }
+                .rt-cards .rt-share > * { flex: 1; height: 36px; }
+                @media (max-width: 760px) {
+                  .rt-table-wrap { display: none; }
+                  .rt-cards { display: flex; }
+                }
+                /* The site theme CSS forces table-layout:fixed + cell borders on every table — undo it here */
+                .rt-sales { table-layout: auto !important; border: 0 !important; margin: 0 !important; border-collapse: collapse !important; width: 100%; min-width: 860px; font-size: 13px; }
+                .rt-sales th, .rt-sales td { border: 0 !important; border-bottom: 1px solid rgba(255,255,255,0.06) !important; vertical-align: middle; }
+                .rt-sales tbody tr:hover { background: rgba(255,255,255,0.02); }
+              `}</style>
+              <table className="rt-sales">
                 <thead>
                   <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-                    {['Ticket', 'Customer', 'Series', 'Draw', 'Price', 'Status', 'Share'].map(h => (
+                    {['Ticket', 'Customer', 'Series', 'Draw', 'Price', 'Status', 'Share with customer'].map(h => (
                       <th key={h} style={{ textAlign: 'left', padding: '8px 12px', color: 'rgba(255,255,255,0.3)', fontWeight: 600, whiteSpace: 'nowrap' }}>{h}</th>
                     ))}
                   </tr>
@@ -387,11 +436,10 @@ export default function RetailerPage() {
                 <tbody>
                   {sales.map(sale => {
                     const shareUrl = sale.shareToken ? `${origin()}/ticket/${sale.shareToken}` : null;
-                    const statusColor = sale.status === 'WON' ? '#22c55e' : sale.status === 'LOST' ? '#ef4444' : 'rgba(255,255,255,0.4)';
                     return (
                       <tr key={sale.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
-                        <td style={{ padding: '10px 12px', fontFamily: 'monospace', color: '#fe8c45', fontWeight: 700, letterSpacing: 1 }}>{sale.ticket?.ticketCode ?? '—'}</td>
-                        <td style={{ padding: '10px 12px', color: '#fff' }}>
+                        <td style={{ padding: '10px 12px', fontFamily: 'monospace', color: '#fe8c45', fontWeight: 700, letterSpacing: 1, whiteSpace: 'nowrap' }}>{sale.ticket?.ticketCode ?? '—'}</td>
+                        <td style={{ padding: '10px 12px', color: '#fff', minWidth: 130, maxWidth: 190, wordBreak: 'break-word', lineHeight: 1.35 }}>
                           {sale.customerName || sale.customerPhone ? (
                             <>
                               <div>{sale.customerName ?? '—'}</div>
@@ -399,24 +447,16 @@ export default function RetailerPage() {
                             </>
                           ) : <span style={{ color: 'rgba(255,255,255,0.2)' }}>—</span>}
                         </td>
-                        <td style={{ padding: '10px 12px', color: '#fff' }}>{sale.series?.name ?? '—'}</td>
-                        <td style={{ padding: '10px 12px', color: 'rgba(255,255,255,0.5)', whiteSpace: 'nowrap' }}>{sale.series?.drawAt ? new Date(sale.series.drawAt).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }) : '—'}</td>
-                        <td style={{ padding: '10px 12px', color: '#fff' }}>₹{sale.amountPaid}</td>
-                        <td style={{ padding: '10px 12px', color: statusColor, fontWeight: 600, whiteSpace: 'nowrap' }}>
-                          {sale.status === 'WON' ? `WON ${inr(sale.wonAmount)}` : sale.status}
-                          {sale.status === 'WON' && (
-                            sale.prizePaidAt
-                              ? <div style={{ color: 'rgba(255,255,255,0.4)', fontSize: 11, fontWeight: 400 }}>✓ Paid {new Date(sale.prizePaidAt).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' })}</div>
-                              : <div><button onClick={() => markPaid(sale)} disabled={payingId === sale.id} style={{ ...S.btnGhost, marginTop: 4, padding: '3px 8px', fontSize: 11, color: '#ffcb52', borderColor: 'rgba(255,203,82,0.4)' }}>{payingId === sale.id ? '...' : 'Mark prize paid'}</button></div>
-                          )}
-                        </td>
+                        <td style={{ padding: '10px 12px', color: '#fff', whiteSpace: 'nowrap' }}>{sale.series?.name ?? '—'}</td>
+                        <td style={{ padding: '10px 12px', color: 'rgba(255,255,255,0.5)', whiteSpace: 'nowrap' }}>{drawDate(sale.series?.drawAt)}</td>
+                        <td style={{ padding: '10px 12px', color: '#fff', whiteSpace: 'nowrap' }}>₹{sale.amountPaid}</td>
                         <td style={{ padding: '10px 12px' }}>
+                          <SaleStatus sale={sale} paying={payingId === sale.id} onMarkPaid={() => markPaid(sale)} />
+                        </td>
+                        <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
                           {shareUrl ? (
-                            <div style={{ display: 'flex', gap: 6 }}>
-                              <WaBtn phone={sale.customerPhone} text={ticketMessage([sale.ticket?.ticketCode ?? ''], [shareUrl], sale.series?.name ?? '')} label="" />
-                              <CopyBtn text={shareUrl} />
-                              <a href={`/ticket/${sale.shareToken}`} target="_blank" rel="noreferrer" style={{ ...S.btnGhost, padding: '4px 10px', fontSize: 11 }}>Open</a>
-                            </div>
+                            <ShareActions url={shareUrl} path={`/ticket/${sale.shareToken}`} phone={sale.customerPhone}
+                              message={ticketMessage([sale.ticket?.ticketCode ?? ''], [shareUrl], sale.series?.name ?? '')} />
                           ) : <span style={{ color: 'rgba(255,255,255,0.2)', fontSize: 12 }}>—</span>}
                         </td>
                       </tr>
@@ -425,6 +465,34 @@ export default function RetailerPage() {
                 </tbody>
               </table>
             </div>
+
+            {/* Phones: one card per sale, share buttons always visible */}
+            <div className="rt-cards" style={{ flexDirection: 'column', gap: 10 }}>
+              {sales.map(sale => {
+                const shareUrl = sale.shareToken ? `${origin()}/ticket/${sale.shareToken}` : null;
+                return (
+                  <div key={sale.id} style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 12, padding: 14 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, marginBottom: 8 }}>
+                      <span style={{ fontFamily: 'monospace', color: '#fe8c45', fontWeight: 700, fontSize: 15, letterSpacing: 1 }}>{sale.ticket?.ticketCode ?? '—'}</span>
+                      <div style={{ textAlign: 'right', fontSize: 12 }}><SaleStatus sale={sale} paying={payingId === sale.id} onMarkPaid={() => markPaid(sale)} /></div>
+                    </div>
+                    {(sale.customerName || sale.customerPhone) && (
+                      <p style={{ margin: '0 0 4px', fontSize: 13, color: '#fff', wordBreak: 'break-word' }}>
+                        👤 {sale.customerName ?? ''}{sale.customerPhone && <span style={{ color: 'rgba(255,255,255,0.45)' }}>{sale.customerName ? ' · ' : ''}{sale.customerPhone}</span>}
+                      </p>
+                    )}
+                    <p style={{ margin: '0 0 12px', fontSize: 12, color: 'rgba(255,255,255,0.5)' }}>
+                      {sale.series?.name ?? '—'} · Draw {drawDate(sale.series?.drawAt)} · ₹{sale.amountPaid}
+                    </p>
+                    {shareUrl && (
+                      <ShareActions url={shareUrl} path={`/ticket/${sale.shareToken}`} phone={sale.customerPhone}
+                        message={ticketMessage([sale.ticket?.ticketCode ?? ''], [shareUrl], sale.series?.name ?? '')} />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            </>
           )}
           {totalPages > 1 && (
             <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, marginTop: 16 }}>
