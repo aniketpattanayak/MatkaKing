@@ -7,6 +7,27 @@
 
 // Loaded via import() so we get the ESM build, which scripts/patch-migrations.js patches for Turso
 
+// Tables that may be missing on older databases (DDL copied from `prisma db push` output)
+const TABLES = [
+  `CREATE TABLE IF NOT EXISTS "Retailer" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "name" TEXT NOT NULL,
+    "phone" TEXT NOT NULL,
+    "code" TEXT NOT NULL,
+    "userId" TEXT,
+    "commissionPct" INTEGER NOT NULL DEFAULT 10,
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
+    "totalSales" INTEGER NOT NULL DEFAULT 0,
+    "totalCommission" INTEGER NOT NULL DEFAULT 0,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL,
+    CONSTRAINT "Retailer_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "Retailer_phone_key" ON "Retailer"("phone")`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "Retailer_code_key" ON "Retailer"("code")`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "Retailer_userId_key" ON "Retailer"("userId")`,
+];
+
 const COLUMNS = [
   // table,        column,               definition
   ['User',       'mustChangePassword', 'BOOLEAN NOT NULL DEFAULT false'],
@@ -28,6 +49,13 @@ async function main() {
   console.log(`[migrate-db] target: ${target}`);
 
   const db = createClient(authToken ? { url, authToken } : { url });
+  const existing = new Set((await db.execute("SELECT name FROM sqlite_master WHERE type IN ('table','index')")).rows.map((r) => r.name));
+  for (const sql of TABLES) {
+    const name = sql.match(/(?:TABLE|INDEX) IF NOT EXISTS "(\w+)"/)[1];
+    if (existing.has(name)) continue;
+    await db.execute(sql);
+    console.log(`[migrate-db] created ${name}`);
+  }
   const cache = {};
   for (const [table, column, def] of COLUMNS) {
     if (!cache[table]) {
