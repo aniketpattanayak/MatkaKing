@@ -57,7 +57,7 @@ export default function AdminPage() {
   const [mResult,  setMResult]  = useState({ marketId:'', openPatti:'', closePatti:'' });
   const [settlementResult, setSettlementResult] = useState<any>(null); // after declare_close
   const todayDate = new Date(Date.now() + 5.5*60*60*1000).toISOString().slice(0, 10); // IST "YYYY-MM-DD" // "YYYY-MM-DD"
-  const [mForm,    setMForm]    = useState({ name:'', saleTime:`${todayDate}T09:00`, openTime:`${todayDate}T13:00`, closeTime:`${todayDate}T18:45` });
+  const [mForm,    setMForm]    = useState({ name:'', saleTime:`${todayDate}T09:00`, openTime:`${todayDate}T13:00`, closeTime:`${todayDate}T18:45`, profitPct:'30' });
   const [mCreate,  setMCreate]  = useState(false); // show create form
   const [mLoading, setMLoading] = useState(false);
 
@@ -403,10 +403,11 @@ export default function AdminPage() {
       saleDatetime:  toUTC(mForm.saleTime),
       openDatetime:  toUTC(mForm.openTime),
       closeDatetime: toUTC(mForm.closeTime),
+      profitPct:     Number(mForm.profitPct || 0),
     }) });
     const d = await r.json();
     const td = new Date(Date.now() + 5.5*60*60*1000).toISOString().slice(0, 10); // IST date
-    if (r.ok) { toast.success(`✓ Market "${mForm.name}" created! Will auto-open at ${toTime(mForm.saleTime)} and auto-declare at ${toTime(mForm.openTime)} / ${toTime(mForm.closeTime)}`); load(); setMForm({ name:'', saleTime:`${td}T09:00`, openTime:`${td}T13:00`, closeTime:`${td}T18:45` }); setMCreate(false); }
+    if (r.ok) { toast.success(`✓ Market "${mForm.name}" created! Will auto-open at ${toTime(mForm.saleTime)} and auto-declare at ${toTime(mForm.openTime)} / ${toTime(mForm.closeTime)}`); load(); setMForm({ name:'', saleTime:`${td}T09:00`, openTime:`${td}T13:00`, closeTime:`${td}T18:45`, profitPct:'30' }); setMCreate(false); }
     else toast.error(d.error ?? 'Failed');
     setMLoading(false);
   }
@@ -496,6 +497,7 @@ export default function AdminPage() {
         payoutTP:          Number(editRates.payoutTP),
         payoutHalfSangam:  Number(editRates.payoutHalfSangam),
         payoutFullSangam:  Number(editRates.payoutFullSangam),
+        profitPct:         Number(editRates.profitPct ?? 30),
       }),
     });
     const d = await r.json();
@@ -1267,6 +1269,14 @@ export default function AdminPage() {
                       <div><label style={label}>🎟 Ticket Sale Date &amp; Time</label><input type="datetime-local" value={mForm.saleTime} onChange={e=>setMForm({...mForm,saleTime:e.target.value})} style={inp}/></div>
                       <div><label style={label}>🟢 Open Date &amp; Time (Declare Open)</label><input type="datetime-local" value={mForm.openTime} onChange={e=>setMForm({...mForm,openTime:e.target.value})} style={inp}/></div>
                       <div style={{gridColumn:'1/-1'}}><label style={label}>🔴 Close Date &amp; Time (Declare Close)</label><input type="datetime-local" value={mForm.closeTime} onChange={e=>setMForm({...mForm,closeTime:e.target.value})} style={inp}/></div>
+                      <div style={{gridColumn:'1/-1'}}>
+                        <label style={label}>💰 Commission / Required profit %</label>
+                        <input type="number" min={0} max={500} value={mForm.profitPct} onChange={e=>setMForm({...mForm,profitPct:e.target.value})} style={inp}/>
+                        <p style={{fontSize:11,color:'var(--Secondary)',marginTop:6,lineHeight:1.5}}>
+                          Winners are paid only when the money collected (after retailer commission) covers the winnings <strong style={{color:'var(--White)'}}>plus {Number(mForm.profitPct||0)}%</strong>.
+                          Example: ₹10,000 collected → winnings up to ₹{Math.floor(10000/(1+Number(mForm.profitPct||0)/100)).toLocaleString('en-IN')} can be given. If no number fits, a no-winner result is declared.
+                        </p>
+                      </div>
                     </div>
                     <button onClick={createMarket} disabled={mLoading} style={{ width:'100%', height:44, borderRadius:10, border:'none', cursor:'pointer', background:'linear-gradient(270deg,#fe8c45,#ca2826)', color:'#fff', fontWeight:700, fontSize:14, opacity:mLoading?0.6:1 }}>
                       {mLoading?'Creating...':'✓ Create Market'}
@@ -1307,6 +1317,7 @@ export default function AdminPage() {
                     </div>
                     <div style={{ display:'flex', gap:16, fontSize:12, color:'var(--Secondary)', flexWrap:'wrap', marginTop:6 }}>
                       <span>📊 {m._count?.bets??0} bets</span>
+                      <span>💰 Profit <strong style={{color:'#ffcb52'}}>{m.profitPct??30}%</strong></span>
                       {m.results?.[0]?.openPatti && (
                         <span>🟢 Open: <strong style={{color:'#2ECC71',fontFamily:'monospace'}}>{m.results[0].openPatti} ({m.results[0].openAnk})</strong></span>
                       )}
@@ -2469,6 +2480,13 @@ export default function AdminPage() {
                       </div>
                     </div>
                   ))}
+                  <div style={{borderTop:'1px solid var(--Border)',paddingTop:14}}>
+                    <label style={{fontSize:13,fontWeight:700,color:'var(--White)'}}>💰 Commission / Required profit %</label>
+                    <p style={{fontSize:11,color:'var(--Secondary)',margin:'2px 0 6px'}}>Auto-declare pays winners only if collection ≥ winnings + this %. {editRates.isResultDeclared ? 'Result already declared — applies from the next round.' : ''}</p>
+                    <input type="number" min={0} max={500} value={editRates.profitPct??30}
+                      onChange={e=>setEditRates((p:any)=>({...p,profitPct:e.target.value}))}
+                      style={{width:'100%',padding:'10px 14px',borderRadius:10,border:'1px solid var(--Border-2)',background:'var(--Bg-3)',color:'var(--White)',fontSize:16,fontFamily:'monospace',fontWeight:700,outline:'none',boxSizing:'border-box'}}/>
+                  </div>
                   <div style={{display:'flex',gap:10,marginTop:8}}>
                     <button onClick={()=>setEditRates(null)} style={{flex:1,height:46,borderRadius:12,border:'1px solid var(--Border)',background:'transparent',color:'var(--Secondary)',fontWeight:700,cursor:'pointer'}}>Cancel</button>
                     <button onClick={saveRates} disabled={uLoading} style={{flex:2,height:46,borderRadius:12,border:'none',background:'linear-gradient(270deg,#fe8c45,#ca2826)',color:'#fff',fontWeight:900,fontSize:15,cursor:'pointer',opacity:uLoading?0.6:1}}>

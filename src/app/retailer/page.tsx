@@ -3,12 +3,14 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { authFetch, getToken, clearToken } from '@/lib/auth-client';
+import { S, toggleStyle, inr, origin, CopyBtn, WaBtn, actionBtn, ShareActions } from './shared';
+import MoneyBankPanel from './MoneyBankPanel';
 
 interface Series { id: string; name: string; prefix: string; ticketPrice: number; drawAt: string; status: string; prizePool: number; }
 interface RetailerInfo {
   id: string; name: string; code: string; phone: string; commissionPct: number; isActive: boolean;
   totalSales: number; totalCommission: number; walletBalance: number; mustChangePassword: boolean;
-  unpaidPrizeCount: number; unpaidPrizeAmount: number;
+  unpaidPrizeCount: number; unpaidPrizeAmount: number; matkaUnpaidCount?: number; matkaUnpaidAmount?: number;
 }
 interface TicketResult { ticketCode: string; shareToken: string; shareUrl: string; }
 interface Sale {
@@ -20,68 +22,6 @@ interface PickTicket { ticketId: string; ticketCode: string; isSold: boolean; }
 interface PurchaseResult { groupUrl?: string; tickets: TicketResult[]; totalCost: number; commission: number; netCost: number; newBalance: number; customerName: string | null; customerPhone: string | null; seriesName: string; }
 
 type Filter = 'all' | 'active' | 'won' | 'unpaid';
-
-const S: Record<string, React.CSSProperties> = {
-  page: { minHeight: '100vh', background: '#0a0a0f', color: '#fff', fontFamily: "'Segoe UI', system-ui, sans-serif" },
-  header: { background: 'rgba(0,0,0,0.8)', borderBottom: '1px solid rgba(254,140,69,0.2)', padding: '10px 16px', display: 'flex', flexWrap: 'wrap' as const, alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 56, position: 'sticky', top: 0, zIndex: 50, backdropFilter: 'blur(12px)' },
-  content: { maxWidth: 960, margin: '0 auto', padding: '32px 16px' },
-  card: { background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 16, padding: 24, marginBottom: 24 },
-  label: { color: 'rgba(255,255,255,0.4)', fontSize: 11, letterSpacing: 2, textTransform: 'uppercase' as const, marginBottom: 6 },
-  input: { width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '10px 14px', color: '#fff', fontSize: 14, outline: 'none', boxSizing: 'border-box' as const },
-  btn: { background: 'linear-gradient(135deg,#fe8c45,#ca2826)', color: '#fff', border: 'none', borderRadius: 8, padding: '12px 24px', fontWeight: 700, cursor: 'pointer', fontSize: 14 },
-  btnGhost: { background: 'rgba(255,255,255,0.05)', color: '#fff', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '8px 16px', cursor: 'pointer', fontSize: 13, textDecoration: 'none' },
-  statRow: { display: 'flex', gap: 16, flexWrap: 'wrap' as const, marginBottom: 24 },
-  stat: { background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: 12, padding: '16px 20px', flex: '1 1 140px', minWidth: 120 },
-};
-
-/** Pill toggle — always sets explicit colors (never `undefined`, which would drop the dark background). */
-const toggleStyle = (active: boolean): React.CSSProperties => ({
-  ...S.btnGhost,
-  padding: '6px 14px',
-  fontSize: 12,
-  fontWeight: active ? 700 : 500,
-  background: active ? 'rgba(254,140,69,0.18)' : 'rgba(255,255,255,0.05)',
-  border: `1px solid ${active ? 'rgba(254,140,69,0.5)' : 'rgba(255,255,255,0.12)'}`,
-  color: active ? '#fe8c45' : 'rgba(255,255,255,0.85)',
-});
-
-const inr = (n: number) => `₹${(n ?? 0).toLocaleString('en-IN')}`;
-const origin = () => (typeof window !== 'undefined' ? window.location.origin : '');
-
-function waLink(phone: string | null | undefined, text: string) {
-  const p = (phone ?? '').replace(/\D/g, '').slice(-10);
-  return `https://wa.me/${p.length === 10 ? `91${p}` : ''}?text=${encodeURIComponent(text)}`;
-}
-
-function CopyBtn({ text, label = '📋 Copy' }: { text: string; label?: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = () => { navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1800); };
-  return <button onClick={copy} style={{ ...S.btnGhost, padding: '5px 12px', fontSize: 12, color: copied ? '#22c55e' : '#fff' }}>{copied ? '✓ Copied' : label}</button>;
-}
-
-function WaBtn({ phone, text, label = 'WhatsApp' }: { phone?: string | null; text: string; label?: string }) {
-  return <a href={waLink(phone, text)} target="_blank" rel="noreferrer" style={{ ...S.btnGhost, padding: '5px 12px', fontSize: 12, color: '#25D366', borderColor: 'rgba(37,211,102,0.3)' }}>🟢 {label}</a>;
-}
-
-// ── Row share actions: three same-size labelled buttons that never wrap or overlap ──
-const actionBtn: React.CSSProperties = {
-  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4,
-  height: 30, padding: '0 10px', borderRadius: 7, fontSize: 12, fontWeight: 600,
-  whiteSpace: 'nowrap', cursor: 'pointer', textDecoration: 'none', boxSizing: 'border-box',
-  background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)', color: '#fff',
-};
-function ShareActions({ url, path, phone, message }: { url: string; path: string; phone?: string | null; message: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = () => { navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1800); };
-  return (
-    <div className="rt-share" style={{ display: 'flex', gap: 6, flexWrap: 'nowrap' }}>
-      <a href={waLink(phone, message)} target="_blank" rel="noreferrer" title="Send on WhatsApp"
-        style={{ ...actionBtn, color: '#25D366', borderColor: 'rgba(37,211,102,0.35)', background: 'rgba(37,211,102,0.08)' }}>WhatsApp</a>
-      <button onClick={copy} title="Copy link" style={{ ...actionBtn, minWidth: 64, color: copied ? '#22c55e' : '#fff' }}>{copied ? '✓ Copied' : 'Copy'}</button>
-      <a href={path} target="_blank" rel="noreferrer" title="Open ticket page" style={actionBtn}>Open</a>
-    </div>
-  );
-}
 
 function SaleStatus({ sale, paying, onMarkPaid }: { sale: Sale; paying: boolean; onMarkPaid: () => void }) {
   const color = sale.status === 'WON' ? '#22c55e' : sale.status === 'LOST' ? '#ef4444' : 'rgba(255,255,255,0.5)';
@@ -160,6 +100,7 @@ export default function RetailerPage() {
   const [buyError, setBuyError] = useState('');
   const [purchaseResult, setPurchaseResult] = useState<PurchaseResult | null>(null);
   const [payingId, setPayingId] = useState<string | null>(null);
+  const [game, setGame] = useState<'lottery' | 'matka'>('lottery');
 
   const loadSales = useCallback(async (opts?: { page?: number; q?: string; filter?: Filter }) => {
     const p = opts?.page ?? page, q = opts?.q ?? query, f = opts?.filter ?? filter;
@@ -323,10 +264,10 @@ export default function RetailerPage() {
         <div style={S.statRow}>
           {[
             { label: 'Wallet Balance', value: inr(retailer?.walletBalance ?? 0), color: '#fe8c45' },
-            { label: 'Tickets Sold', value: (retailer?.totalSales ?? 0).toString(), color: '#fff' },
+            { label: 'Tickets / Bets Sold', value: (retailer?.totalSales ?? 0).toString(), color: '#fff' },
             { label: 'Total Commission', value: inr(retailer?.totalCommission ?? 0), color: '#22c55e' },
             { label: 'Commission Rate', value: `${retailer?.commissionPct ?? 0}%`, color: '#ffcb52' },
-            { label: 'Prizes to Hand Over', value: `${inr(retailer?.unpaidPrizeAmount ?? 0)} (${retailer?.unpaidPrizeCount ?? 0})`, color: (retailer?.unpaidPrizeCount ?? 0) > 0 ? '#ef4444' : 'rgba(255,255,255,0.5)' },
+            { label: 'Prizes to Hand Over', value: `${inr((retailer?.unpaidPrizeAmount ?? 0) + (retailer?.matkaUnpaidAmount ?? 0))} (${(retailer?.unpaidPrizeCount ?? 0) + (retailer?.matkaUnpaidCount ?? 0)})`, color: ((retailer?.unpaidPrizeCount ?? 0) + (retailer?.matkaUnpaidCount ?? 0)) > 0 ? '#ef4444' : 'rgba(255,255,255,0.5)' },
           ].map(({ label, value, color }) => (
             <div key={label} style={S.stat}>
               <p style={{ ...S.label, marginBottom: 6 }}>{label}</p>
@@ -335,13 +276,26 @@ export default function RetailerPage() {
           ))}
         </div>
 
-        {(retailer?.unpaidPrizeCount ?? 0) > 0 && (
+        {game === 'lottery' && (retailer?.unpaidPrizeCount ?? 0) > 0 && (
           <div style={{ ...S.card, borderColor: 'rgba(255,203,82,0.35)', background: 'rgba(255,203,82,0.06)', padding: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <p style={{ color: '#ffcb52', margin: 0, fontSize: 14 }}>🏆 {retailer!.unpaidPrizeCount} winning ticket(s) — prize money ({inr(retailer!.unpaidPrizeAmount)}) was credited to your wallet. Hand it to the customer and mark it paid.</p>
             <button onClick={() => changeView({ filter: 'unpaid', page: 1 })} style={{ ...S.btnGhost, padding: '6px 14px', fontSize: 12 }}>Show them</button>
           </div>
         )}
 
+        <div style={{ display: 'flex', gap: 10, marginBottom: 20 }}>
+          {([['lottery', '🎟️ Lucky Winner'], ['matka', '🎰 Money Bank']] as const).map(([k, l]) => (
+            <button key={k} onClick={() => setGame(k)} style={{ ...toggleStyle(game === k), flex: 1, padding: '14px 0', fontSize: 15, borderRadius: 12 }}>{l}</button>
+          ))}
+        </div>
+
+        {game === 'matka' && (
+          <MoneyBankPanel active={!!retailer?.isActive}
+            onBalance={b => setRetailer(r => r ? { ...r, walletBalance: b } : r)}
+            onChanged={() => { loadSales({ page }).catch(() => {}); }} />
+        )}
+
+        {game === 'lottery' && (<>
         <div style={S.card}>
           <h2 style={{ fontWeight: 800, fontSize: 18, margin: '0 0 20px' }}>🎟️ Sell Tickets</h2>
           {series.length === 0 ? (
@@ -601,6 +555,7 @@ export default function RetailerPage() {
             </div>
           )}
         </div>
+        </>)}
       </main>
     </div>
   );

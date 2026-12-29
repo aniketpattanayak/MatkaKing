@@ -9,6 +9,40 @@ const include = {
   retailer: { select: { name: true, code: true, phone: true } },
 } as const;
 
+// Money Bank (Matka) order sold by a retailer — one link for every bet in the order
+async function matkaOrder(token: string) {
+  const bets = await prisma.matkaBet.findMany({
+    where: { groupToken: token },
+    orderBy: { placedAt: 'asc' },
+    take: 200,
+    include: {
+      market: { select: { name: true, openTime: true, closeTime: true, openDatetime: true, closeDatetime: true } },
+      result: { select: { openPatti: true, openAnk: true, closePatti: true, closeAnk: true, jodi: true } },
+    },
+  });
+  if (bets.length === 0) return null;
+  const retailerId = bets[0].retailerId;
+  const retailer = retailerId ? await prisma.retailer.findUnique({ where: { id: retailerId }, select: { name: true, code: true, phone: true } }) : null;
+  // Latest result of this market round, so pending bets can show the open result too
+  const latest = await prisma.matkaResult.findFirst({
+    where: { marketId: bets[0].marketId, OR: [{ createdAt: { gte: bets[0].placedAt } }, { openPatti: { not: null }, closePatti: null }] },
+    orderBy: { createdAt: 'desc' },
+    select: { openPatti: true, openAnk: true, closePatti: true, closeAnk: true, jodi: true },
+  });
+  const anyWon = bets.some((b) => b.status === 'WON');
+  return {
+    market: bets[0].market,
+    result: bets.find((b) => b.result)?.result ?? latest ?? null,
+    customerName: bets[0].customerName,
+    placedAt: bets[0].placedAt,
+    retailer: retailer ? { name: retailer.name, code: retailer.code, phone: anyWon ? retailer.phone : null } : null,
+    bets: bets.map((b) => ({
+      betType: b.betType, betValue: b.betValue, session: b.session, amount: b.amount,
+      potentialWin: b.potentialWin, status: b.status, wonAmount: b.wonAmount, prizePaidAt: b.prizePaidAt,
+    })),
+  };
+}
+
 // Public route — no auth required.
 // The token is either a single ticket's shareToken or a whole order's groupToken.
 export async function GET(_req: NextRequest, { params }: { params: { token: string } }) {
@@ -21,7 +55,11 @@ export async function GET(_req: NextRequest, { params }: { params: { token: stri
       ? [single]
       : await prisma.lotteryBet.findMany({ where: { groupToken: token }, include, orderBy: { ticket: { ticketCode: 'asc' } }, take: 500 });
 
-    if (bets.length === 0) return NextResponse.json({ error: 'Ticket not found' }, { status: 404 });
+    if (bets.length === 0) {
+      const matka = await matkaOrder(token);
+      if (matka) return NextResponse.json({ ok: true, kind: 'matka', matka });
+      return NextResponse.json({ error: 'Ticket not found' }, { status: 404 });
+    }
 
     const anyWon = bets.some((b) => b.status === 'WON');
     const tickets = bets.map((bet) => {
@@ -60,7 +98,7 @@ export async function GET(_req: NextRequest, { params }: { params: { token: stri
       };
     });
 
-    return NextResponse.json({ ok: true, isGroup: !single, tickets, ticket: tickets[0] });
+    return NextResponse.json({ ok: true, kind: 'lottery', isGroup: !single, tickets, ticket: tickets[0] });
   } catch (e: any) {
     return NextResponse.json({ error: e.message }, { status: 500 });
   }

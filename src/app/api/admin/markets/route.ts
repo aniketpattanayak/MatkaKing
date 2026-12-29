@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma, verifyToken, isAdminToken, json, clearCache, getCache, setCache } from '@/lib/api-helper';
+import { DEFAULT_MATKA_PROFIT_PCT } from '@/lib/matka';
+
+const clampProfitPct = (v: any) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.min(500, Math.max(0, n)) : DEFAULT_MATKA_PROFIT_PCT;
+};
 
 async function isAdmin(req: NextRequest) {
   const p = verifyToken(req);
@@ -57,12 +63,15 @@ export async function GET(req: NextRequest) {
       FULL_SANGAM: market?.payoutFullSangam ?? 11000,
     };
 
-    const bets = await prisma.matkaBet.findMany({ take: 1000,
+    const bets = await prisma.matkaBet.findMany({ take: 5000,
       where: { marketId, status: 'ACTIVE' },
-      select: { id:true, betType:true, betValue:true, session:true, amount:true },
+      select: { id:true, betType:true, betValue:true, session:true, amount:true, commission:true },
     });
 
     const totalBets = bets.reduce((s:number,b:any)=>s+b.amount,0);
+    const retailerCommission = bets.reduce((s:number,b:any)=>s+(b.commission??0),0);
+    const netCollected = totalBets - retailerCommission;
+    const profitPct = (market as any)?.profitPct ?? DEFAULT_MATKA_PROFIT_PCT;
     let totalPayout = 0; let winnerCount = 0;
     for (const bet of bets) {
       const bt = bet.betType?.toUpperCase();
@@ -86,7 +95,10 @@ export async function GET(req: NextRequest) {
       if (bt==='FULL_SANGAM' && bv===`${openPatti}-${closePatti}`) won=true;
       if (won) { totalPayout += bet.amount*(PAYOUT[bt??'']??0); winnerCount++; }
     }
-    return json({ winnerCount, totalPayout, totalBets, jodi, openAnk, closeAnk, isSafe: totalPayout <= totalBets * 1.3 });
+    // Safe = net collection covers winnings plus the admin's required profit %
+    const required = Math.ceil(totalPayout * (1 + profitPct / 100));
+    return json({ winnerCount, totalPayout, totalBets, netCollected, retailerCommission, profitPct, required, jodi, openAnk, closeAnk,
+      isSafe: totalPayout === 0 || netCollected >= required });
   }
 
   const adminCacheKey = 'admin:markets';
@@ -148,7 +160,7 @@ export async function POST(req: NextRequest) {
 
   const body = await req.json();
   const { action, marketId, openPatti, closePatti, name, openTime, closeTime, resultTime, saleTime,
-          saleDatetime, openDatetime, closeDatetime } = body;
+          saleDatetime, openDatetime, closeDatetime, profitPct } = body;
 
   // ── Create market ─────────────────────────────────────────────────────────
   if (action === 'create_market') {
@@ -172,10 +184,23 @@ export async function POST(req: NextRequest) {
         isOpen: false,
         payoutSingle: 9, payoutJodi: 90, payoutSP: 140, payoutDP: 280, payoutTP: 450,
         payoutHalfSangam: 1500, payoutFullSangam: 11000,
+        profitPct: clampProfitPct(profitPct ?? DEFAULT_MATKA_PROFIT_PCT),
       },
     });
     clearCache('matka:markets');
+    clearCache('admin:markets');
     return NextResponse.json({ ok: true, market });
+  }
+
+  // ── Set required profit % ───────────────────────────────────────────────
+  if (action === 'set_profit_pct') {
+    if (!marketId) return json({ error: 'marketId required' }, 400);
+    const m = await prisma.matkaMarket.findUnique({ where: { id: marketId }, select: { isResultDeclared: true } });
+    if (!m) return json({ error: 'Market not found' }, 404);
+    if (m.isResultDeclared) return json({ error: 'Result already declared for this market' }, 400);
+    const updated = await prisma.matkaMarket.update({ where: { id: marketId }, data: { profitPct: clampProfitPct(profitPct) } });
+    clearCache('admin:markets');
+    return json({ ok: true, profitPct: updated.profitPct });
   }
 
   // ── Toggle market open/closed ─────────────────────────────────────────────
@@ -371,6 +396,7 @@ export async function POST(req: NextRequest) {
         ...(payoutHalfSangam      !== undefined && { payoutHalfSangam:      Number(payoutHalfSangam) }),
         ...(payoutFullSangam      !== undefined && { payoutFullSangam:      Number(payoutFullSangam) }),
         ...(collectionPayoutPct   !== undefined && { collectionPayoutPct:   Math.min(100, Math.max(1, Number(collectionPayoutPct))) }),
+        ...(body.profitPct        !== undefined && { profitPct:             clampProfitPct(body.profitPct) }),
       },
     });
     return json({ ok: true, market: updated });

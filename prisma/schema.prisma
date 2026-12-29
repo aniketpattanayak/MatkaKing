@@ -227,6 +227,7 @@ model MatkaMarket {
   payoutHalfSangam Int        @default(1500)
   payoutFullSangam Int        @default(11000)
   collectionPayoutPct Int      @default(80)
+  profitPct       Int          @default(30)        // required house profit % before winners are paid
   isActive        Boolean      @default(true)
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
@@ -269,12 +270,21 @@ model MatkaBet {
   status          String   @default("ACTIVE")
   wonAmount       Int         @default(0)
   placedAt        DateTime    @default(now())
+  // Retailer sales
+  retailerId      String?
+  customerName    String?
+  customerPhone   String?
+  commission      Int         @default(0)
+  groupToken      String?
+  prizePaidAt     DateTime?
 
   user            User        @relation(fields: [userId], references: [id])
   market          MatkaMarket @relation(fields: [marketId], references: [id])
   result          MatkaResult? @relation(fields: [resultId], references: [id])
 
   @@index([userId])
+  @@index([retailerId])
+  @@index([groupToken])
   @@index([marketId, betValue, betType])          // liability lookup
 }
 

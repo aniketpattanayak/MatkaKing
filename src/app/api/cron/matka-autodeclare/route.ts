@@ -6,6 +6,7 @@
 
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/api-helper';
+import { pickSafePatti, netOf, pattiAnk, OPEN_SETTLED } from '@/lib/matka';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,94 +17,27 @@ function parseIST(v: any): Date {
   return new Date(String(v));
 }
 
-function pattiAnk(p: string) {
-  return p.split('').reduce((s, d) => s + parseInt(d), 0) % 10;
-}
-
-// Generate all valid patties of a given type
-function allPatties(type: 'SP' | 'DP' | 'TP'): string[] {
-  const out: string[] = [];
-  for (let a = 0; a <= 9; a++)
-    for (let b = 0; b <= 9; b++)
-      for (let c = 0; c <= 9; c++) {
-        const unique = new Set([a, b, c]).size;
-        if (type === 'SP' && unique === 3) out.push(`${a}${b}${c}`);
-        if (type === 'DP' && unique === 2) out.push(`${a}${b}${c}`);
-        if (type === 'TP' && unique === 1) out.push(`${a}${b}${c}`);
-      }
-  return out;
-}
-
-// Pick the patti from REAL bets whose payout is closest to target% of total collection.
-// This prevents fraud: declared result must come from actual bets, not an arbitrary number.
-// collectionPayoutPct (default 80) = what % of collected bets flows back to players.
-async function targetPatti(marketId: string, session: 'OPEN' | 'CLOSE', m: any): Promise<string> {
-  const bets = await prisma.matkaBet.findMany({
+// Picks the result patti under the admin's required profit % (MatkaMarket.profitPct):
+// winners are paid only while net collection ≥ winnings × (1 + profitPct/100).
+// OPEN stage: cap from the bets settled at open. CLOSE stage: cap from the whole round,
+// minus what was already paid at open. See pickSafePatti in src/lib/matka.ts.
+async function targetPatti(marketId: string, session: 'OPEN' | 'CLOSE', m: any, resultId?: string, openPatti?: string) {
+  const active = await prisma.matkaBet.findMany({
     where: { marketId, status: 'ACTIVE' },
-    select: { betType: true, betValue: true, session: true, amount: true },
+    select: { betType: true, betValue: true, session: true, amount: true, commission: true },
   });
-
-  const candidates = [...allPatties('SP'), ...allPatties('DP'), ...allPatties('TP')];
-
-  // No bets at all — pick a random patti for variety
-  if (bets.length === 0) {
-    return candidates[Math.floor(Math.random() * candidates.length)];
+  if (session === 'OPEN') {
+    const openStage = active.filter(b => b.session === 'OPEN' && (OPEN_SETTLED as string[]).includes(String(b.betType)));
+    return pickSafePatti({ bets: active, market: m, stage: 'OPEN', netCollected: netOf(openStage) });
   }
-
-  const RATES: Record<string, number> = {
-    ANK: m.payoutSingle, SINGLE_ANK: m.payoutSingle,
-    SP: m.payoutSP, SINGLE_PATTI: m.payoutSP,
-    DP: m.payoutDP, DOUBLE_PATTI: m.payoutDP,
-    TP: m.payoutTP, TRIPLE_PATTI: m.payoutTP,
-  };
-
-  // Target: return collectionPayoutPct% of collected session bets to players
-  const sessionBets = bets.filter(b => b.session === session);
-  const totalCollected = sessionBets.reduce((s, b) => s + b.amount, 0);
-  const targetPct = (m.collectionPayoutPct ?? 80) / 100;
-  const targetPayout = totalCollected * targetPct;
-
-  // Build list of all pattis that have REAL bets on them (ank or patti)
-  const pattisWithBets = new Set<string>();
-  const anksWithBets = new Set<string>();
-  for (const bet of sessionBets) {
-    const bt = (bet.betType ?? '').toUpperCase();
-    if (bt === 'ANK' || bt === 'SINGLE_ANK') anksWithBets.add(bet.betValue ?? '');
-    if (bt === 'SP' || bt === 'SINGLE_PATTI' || bt === 'DP' || bt === 'DOUBLE_PATTI' || bt === 'TP' || bt === 'TRIPLE_PATTI') {
-      pattisWithBets.add(bet.betValue ?? '');
-    }
-  }
-
-  // Find pattis from actual bets — these are the ONLY valid results to prevent fraud
-  const legitimateCandidates = candidates.filter(p => {
-    const ank = pattiAnk(p);
-    return pattisWithBets.has(p) || anksWithBets.has(String(ank));
+  const settled = resultId ? await prisma.matkaBet.findMany({
+    where: { marketId, resultId }, select: { amount: true, commission: true, wonAmount: true },
+  }) : [];
+  return pickSafePatti({
+    bets: active, market: m, stage: 'CLOSE', openPatti,
+    netCollected: netOf(active) + netOf(settled),
+    alreadyPaid: settled.reduce((s, b) => s + (b.wonAmount ?? 0), 0),
   });
-
-  // If no legitimate candidates (e.g. only close-side bets), use all candidates
-  const pool = legitimateCandidates.length > 0 ? legitimateCandidates : candidates;
-
-  // Pick the patti whose payout is closest to target payout
-  let bestPatti = pool[Math.floor(Math.random() * pool.length)];
-  let bestDiff = Infinity;
-
-  for (const patti of pool) {
-    const ank = pattiAnk(patti);
-    let payout = 0;
-    for (const bet of sessionBets) {
-      const bt = (bet.betType ?? '').toUpperCase();
-      const bv = bet.betValue ?? '';
-      let won = false;
-      if ((bt === 'ANK' || bt === 'SINGLE_ANK') && bv === String(ank)) won = true;
-      if ((bt === 'SP' || bt === 'SINGLE_PATTI') && bv === patti) won = true;
-      if ((bt === 'DP' || bt === 'DOUBLE_PATTI') && bv === patti) won = true;
-      if ((bt === 'TP' || bt === 'TRIPLE_PATTI') && bv === patti) won = true;
-      if (won) payout += bet.amount * (RATES[bt] ?? 0);
-    }
-    const diff = Math.abs(payout - targetPayout);
-    if (diff < bestDiff) { bestDiff = diff; bestPatti = patti; }
-  }
-  return bestPatti;
 }
 
 export async function GET() {
@@ -152,7 +86,8 @@ export async function GET() {
             orderBy: { createdAt: 'desc' },
           });
           if (!existingResult?.openPatti) {
-            const patti = await targetPatti(m.id, 'OPEN', m);
+            const pick  = await targetPatti(m.id, 'OPEN', m);
+            const patti = pick.patti;
             const ank   = pattiAnk(patti);
             let result: any;
             if (!existingResult) {
@@ -167,7 +102,8 @@ export async function GET() {
             }
             // Settle open-side bets
             const RATES: Record<string, number> = { ANK: m.payoutSingle, SINGLE_ANK: m.payoutSingle, SP: m.payoutSP, SINGLE_PATTI: m.payoutSP, DP: m.payoutDP, DOUBLE_PATTI: m.payoutDP, TP: m.payoutTP, TRIPLE_PATTI: m.payoutTP };
-            const openBets = await prisma.matkaBet.findMany({ where: { marketId: m.id, status: 'ACTIVE', session: 'OPEN' } });
+            // Only bets decided by the open result — Jodi / Sangam stay ACTIVE until close
+            const openBets = await prisma.matkaBet.findMany({ where: { marketId: m.id, status: 'ACTIVE', session: 'OPEN', betType: { in: OPEN_SETTLED } } });
             for (const bet of openBets) {
               const bt = (bet.betType ?? '').toUpperCase();
               const bv = bet.betValue ?? '';
@@ -183,7 +119,7 @@ export async function GET() {
                 await prisma.transaction.create({ data: { userId: bet.userId, type: 'WIN_CREDIT', status: 'SUCCESS', coins: wonAmount, amount: 0, orderId: `AUTO-OPEN-${bet.id}` } });
               }
             }
-            log.push(`OPEN_DECLARED: ${m.name} patti=${patti} ank=${ank} settled=${openBets.length}`);
+            log.push(`OPEN_DECLARED: ${m.name} patti=${patti} ank=${ank} settled=${openBets.length} payout=${pick.payout} cap=${pick.cap} profit%=${pick.profitPct}`);
             justDeclaredOpen = true; // skip close in this run
           }
         }
@@ -199,7 +135,8 @@ export async function GET() {
             orderBy: { createdAt: 'desc' },
           });
           if (result?.openPatti && !result.closePatti) {
-            const closePatti = await targetPatti(m.id, 'CLOSE', m);
+            const pick       = await targetPatti(m.id, 'CLOSE', m, result.id, result.openPatti);
+            const closePatti = pick.patti;
             const closeAnk   = pattiAnk(closePatti);
             const openAnk    = result.openAnk ?? pattiAnk(result.openPatti);
             const jodi       = `${openAnk}${closeAnk}`;
@@ -245,7 +182,7 @@ export async function GET() {
               where: { id: m.id },
               data: { isOpen: false, isResultDeclared: true },
             });
-            log.push(`CLOSE_DECLARED: ${m.name} jodi=${jodi} settled=${remaining.length}`);
+            log.push(`CLOSE_DECLARED: ${m.name} jodi=${jodi} settled=${remaining.length} payout=${pick.payout} cap=${pick.cap} profit%=${pick.profitPct}`);
           }
         }
       }

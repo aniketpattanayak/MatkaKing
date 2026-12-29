@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import MoneyBankOrder, { type MatkaOrder } from './MoneyBankOrder';
 
 interface Ticket {
   ticketCode: string; status: string; wonAmount: number; amountPaid: number; placedAt: string;
@@ -23,16 +24,18 @@ export default function PublicTicketPage({ params }: { params: { token: string }
   const [tickets, setTickets] = useState<Ticket[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState('');
+  const [matka, setMatka]     = useState<MatkaOrder | null>(null);
 
   useEffect(() => {
     fetch(`/api/ticket/${params.token}`)
       .then(r => r.json())
-      .then(d => { if (d.ok) setTickets(d.tickets ?? (d.ticket ? [d.ticket] : [])); else setError(d.error ?? 'Ticket not found'); })
+      .then(d => { if (d.ok && d.kind === 'matka') setMatka(d.matka); else if (d.ok) setTickets(d.tickets ?? (d.ticket ? [d.ticket] : [])); else setError(d.error ?? 'Ticket not found'); })
       .catch(() => setError('Failed to load ticket'))
       .finally(() => setLoading(false));
   }, [params.token]);
 
   if (loading) return <div style={bgStyle}><div style={{ textAlign: 'center', color: '#fff' }}><div style={{ width: 48, height: 48, border: '4px solid rgba(255,255,255,0.1)', borderTopColor: '#fe8c45', borderRadius: '50%', animation: 'spin 1s linear infinite', margin: '0 auto 16px' }} /><p style={{ color: 'rgba(255,255,255,0.5)' }}>Loading your ticket...</p><style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style></div></div>;
+  if (matka) return <MoneyBankOrder order={matka} />;
   if (error || !tickets?.length) return <div style={bgStyle}><div style={{ textAlign: 'center', color: '#fff', maxWidth: 380 }}><p style={{ fontSize: 56, marginBottom: 16 }}>🎟️</p><h2 style={{ fontWeight: 800, marginBottom: 12 }}>Ticket Not Found</h2><p style={{ color: 'rgba(255,255,255,0.5)', marginBottom: 24 }}>{error || 'Ticket not found'}</p><Link href="/" style={{ display: 'inline-block', background: 'linear-gradient(135deg,#fe8c45,#ca2826)', color: '#fff', padding: '12px 28px', borderRadius: 999, fontWeight: 700, textDecoration: 'none' }}>Go to Homepage</Link></div></div>;
 
   const first = tickets[0];

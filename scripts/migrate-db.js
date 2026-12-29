@@ -37,11 +37,20 @@ const COLUMNS = [
   ['LotteryBet', 'prizePaidAt',        'DATETIME'],
   ['LotterySeries', 'profitPct',       'INTEGER NOT NULL DEFAULT 30'],
   ['LotteryBet', 'groupToken',         'TEXT'],
+  ['MatkaMarket', 'profitPct',         'INTEGER NOT NULL DEFAULT 30'],
+  ['MatkaBet',   'retailerId',         'TEXT'],
+  ['MatkaBet',   'customerName',       'TEXT'],
+  ['MatkaBet',   'customerPhone',      'TEXT'],
+  ['MatkaBet',   'commission',         'INTEGER NOT NULL DEFAULT 0'],
+  ['MatkaBet',   'groupToken',         'TEXT'],
+  ['MatkaBet',   'prizePaidAt',        'DATETIME'],
 ];
 
 // Indexes on columns added above (created after COLUMNS run)
 const INDEXES = [
   `CREATE INDEX IF NOT EXISTS "LotteryBet_groupToken_idx" ON "LotteryBet"("groupToken")`,
+  `CREATE INDEX IF NOT EXISTS "MatkaBet_retailerId_idx" ON "MatkaBet"("retailerId")`,
+  `CREATE INDEX IF NOT EXISTS "MatkaBet_groupToken_idx" ON "MatkaBet"("groupToken")`,
 ];
 
 async function main() {

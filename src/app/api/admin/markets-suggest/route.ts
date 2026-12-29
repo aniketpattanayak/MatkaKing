@@ -49,10 +49,11 @@ export async function GET(req: NextRequest) {
     // Get all active bets
     const bets = await prisma.matkaBet.findMany({
       where: { marketId, status: 'ACTIVE' },
-      select: { betType:true, betValue:true, session:true, amount:true },
+      select: { betType:true, betValue:true, session:true, amount:true, commission:true },
     });
 
     const totalCollected = bets.reduce((s,b) => s + b.amount, 0);
+    const netCollected = totalCollected - bets.reduce((s,b) => s + (b.commission ?? 0), 0);
 
     const ank = (p: string) => p.split('').reduce((s,d) => s+parseInt(d), 0) % 10;
     const { sp, dp, tp } = getPattis();
@@ -128,21 +129,28 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Target payout = collectionPayoutPct% of total collected
-    const targetPct = (market.collectionPayoutPct ?? 80) / 100;
-    const targetPayout = totalCollected * targetPct;
+    // Admin's required profit %: winnings allowed only while net collection ≥ payout × (1 + pct/100)
+    const profitPct = (market as any).profitPct ?? 30;
+    const cap = Math.floor(netCollected / (1 + profitPct / 100));
+    const targetPct = netCollected > 0 ? Math.round(cap / netCollected * 100) : 0;
+    const targetPayout = cap;
 
-    // Sort by closest to target payout (legitimate fraud-proof results first)
-    results.sort((a, b) => Math.abs(a.payout - targetPayout) - Math.abs(b.payout - targetPayout));
+    // Within the cap first (most generous first), then the rest by lowest payout
+    results.sort((a, b) => {
+      const ia = a.payout <= cap, ib = b.payout <= cap;
+      if (ia !== ib) return ia ? -1 : 1;
+      return ia ? b.payout - a.payout : a.payout - b.payout;
+    });
 
-    // Mark each result with its payout ratio and distance from target
     const enriched = results.map(r => ({
       ...r,
       payoutPct: totalCollected > 0 ? Math.round(r.payout / totalCollected * 100) : 0,
       distFromTarget: Math.abs(r.payout - targetPayout),
+      withinProfit: r.payout <= cap,
       isRecommended: false,
     }));
-    if (enriched.length > 0) enriched[0].isRecommended = true;
+    if (enriched.length > 0 && enriched[0].withinProfit) enriched[0].isRecommended = true;
+    const worst = results.reduce((w: any, r: any) => (!w || r.payout > w.payout ? r : w), null);
 
     return NextResponse.json({
       ok: true,
@@ -151,8 +159,9 @@ export async function GET(req: NextRequest) {
       step,
       targetPct: Math.round(targetPct * 100),
       targetPayout,
-      suggestions: enriched.slice(0, 10), // top 10 closest to target
-      worstCase: results[results.length-1], // highest payout
+      netCollected, profitPct, maxSafePayout: cap,
+      suggestions: enriched.slice(0, 10),
+      worstCase: worst, // highest payout
     });
   } catch(e:any) {
     return NextResponse.json({ error:e.message },{ status:500 });

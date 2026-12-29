@@ -58,7 +58,7 @@ export async function POST(req: NextRequest) {
       prisma.wallet.findUnique({ where: { userId: p.sub } }),
     ]);
 
-    const marketOpen = market.isOpen || isMarketOpen(market);
+    const marketOpen = !!market && (market.isOpen || isMarketOpen(market));
     if (!market || !marketOpen) return NextResponse.json({ error: 'Market is closed. Please wait for market to open.' }, { status: 400 });
     // Block Jodi and Full Sangam after open is declared
     const todayResult = await prisma.matkaResult.findFirst({

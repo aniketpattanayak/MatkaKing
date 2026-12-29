@@ -193,7 +193,7 @@ export async function GET(req: NextRequest) {
   if (filter === 'won') where.status = 'WON';
   if (filter === 'unpaid') { where.status = 'WON'; where.prizePaidAt = null; }
 
-  const [sales, total, wallet, unpaid] = await Promise.all([
+  const [sales, total, wallet, unpaid, matkaUnpaid] = await Promise.all([
     prisma.lotteryBet.findMany({
       where,
       orderBy: { placedAt: 'desc' },
@@ -207,6 +207,10 @@ export async function GET(req: NextRequest) {
     prisma.lotteryBet.count({ where }),
     prisma.wallet.findUnique({ where: { userId: user.id }, select: { balance: true } }),
     prisma.lotteryBet.aggregate({
+      where: { retailerId: retailer.id, status: 'WON', prizePaidAt: null },
+      _sum: { wonAmount: true }, _count: true,
+    }),
+    prisma.matkaBet.aggregate({
       where: { retailerId: retailer.id, status: 'WON', prizePaidAt: null },
       _sum: { wonAmount: true }, _count: true,
     }),
@@ -226,6 +230,8 @@ export async function GET(req: NextRequest) {
       mustChangePassword: user.mustChangePassword,
       unpaidPrizeCount: unpaid._count,
       unpaidPrizeAmount: unpaid._sum.wonAmount ?? 0,
+      matkaUnpaidCount: matkaUnpaid._count,
+      matkaUnpaidAmount: matkaUnpaid._sum.wonAmount ?? 0,
     },
     recentSales: sales,
     total,
